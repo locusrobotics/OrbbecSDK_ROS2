@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>orbbec_service_streamer</name>
+  <version>0.0.1</version>
+  <description>Allows for streaming from cameras frame by frame</description>
+
+  <maintainer email="osullivan@locusrobotics.com">Owen Sullivan</maintainer>
+
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <build_depend>eigen</build_depend>
+
+  <depend>apriltag</depend>
+  <depend>apriltag_msgs</depend>
+  <depend>cv_bridge</depend>
+  <depend>image_transport</depend>
+  <depend>lifecycle_msgs</depend>
+  <depend>rclcpp</depend>
+  <depend>rclcpp_components</depend>
+  <depend>std_srvs</depend>
+  <depend>std_msgs</depend>
+  <depend>sensor_msgs</depend>
+  <depend>tf2_ros</depend>
+  <depend>orbbec_camera_msgs</depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

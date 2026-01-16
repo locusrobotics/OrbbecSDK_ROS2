@@ -1,0 +1,49 @@
+<launch>
+    <arg name="max_image_age_s" default="0.15"/>
+    <arg name="service_timeout_s" default="10.0"/>
+    <arg name="framerate_hz" default="5.0"/>
+    <arg name="namespace" description="namespace to be applied to nodes"/>
+
+    <group>
+        <push_ros_namespace namespace="$(var namespace)" />
+        <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
+            <arg name="camera_name" value="inward_a_left_camera"/>
+            <arg name="robot_name" value="$(var namespace)"/>
+            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
+            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+        </include>
+
+        <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
+            <arg name="camera_name" value="inward_a_right_camera"/>
+            <arg name="robot_name" value="$(var namespace)"/>
+            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
+            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+        </include>
+
+        <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
+            <arg name="camera_name" value="inward_b_left_camera"/>
+            <arg name="robot_name" value="$(var namespace)"/>
+            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
+            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+        </include>
+
+        <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
+            <arg name="camera_name" value="inward_b_right_camera"/>
+            <arg name="robot_name" value="$(var namespace)"/>
+            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
+            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+        </include>
+
+        <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
+            <arg name="camera_name" value="aspen_arm_wrist_camera"/>
+            <arg name="robot_name" value="$(var namespace)"/>
+            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
+            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+        </include>
+    </group> 
+</launch>

@@ -23,6 +23,7 @@ namespace orbbec_camera_service_streamer
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {
                 fa_active_streams_callback(active_streams);
             });
+        RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " done init");
     }
 
     void OrbbecCameraServiceStreamer::fa_active_streams_callback(

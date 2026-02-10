@@ -23,18 +23,18 @@ namespace orbbec_camera_service_streamer
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {
                 fa_active_streams_callback(active_streams);
             });
-        RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " done init");
+        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " done init");
     }
 
     void OrbbecCameraServiceStreamer::fa_active_streams_callback(
         const std_msgs::msg::String::ConstSharedPtr& active_streams)
     {
         const std::string this_topic = frame_stream_pub_->get_topic_name();
-        RCLCPP_INFO_STREAM(get_logger(), "this stream has the topic " << this_topic);
+        RCLCPP_ERROR_STREAM(get_logger(), "this stream has the topic " << this_topic);
         bool this_stream_requested = false;
         std::string streamed_topic;
         while(std::getline(std::istringstream{active_streams->data}, streamed_topic)) {
-            RCLCPP_INFO_STREAM(get_logger(), this_topic << " heard " << streamed_topic);
+            RCLCPP_ERROR_STREAM(get_logger(), this_topic << " heard " << streamed_topic);
             if(streamed_topic == this_topic) {
                 this_stream_requested = true;
                 break;
@@ -51,7 +51,7 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::start_streaming()
     {
-        RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " start_streaming");
+        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " start_streaming");
         const bool stream_active = !stream_timer_->is_canceled();
         if(stream_active) {
             return;
@@ -61,13 +61,13 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::stop_streaming()
     {
-        RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stop_streaming");
+        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stop_streaming");
         stream_timer_->cancel();
     }
 
     void OrbbecCameraServiceStreamer::stream_timer_callback()
     {
-        RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stream_timer_callback");
+        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stream_timer_callback");
         if(!frame_client_->service_is_ready()) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "Frame server not ready");
         }
@@ -84,7 +84,7 @@ namespace orbbec_camera_service_streamer
                                             "Frame request returned failure: " << response->message);
                 return;
             }
-            RCLCPP_INFO_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " publishing frame");
+            RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " publishing frame");
             frame_stream_pub_->publish(response->rgb_image);
         });
     }

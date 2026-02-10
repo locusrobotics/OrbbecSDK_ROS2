@@ -35,7 +35,8 @@ namespace service_limiter
      * @brief Construct a new Service Streamer object
      *
      * @param is_old_response_sufficient function to determine when new vs slightly stale data is required.
-     *      More permissive functions will allow for fewer service calls
+     *      More permissive functions will allow for fewer service calls.
+     *      Will not ever be called with a null ServiceInteraction.
      */
         Servicelimiter(
             std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient);
@@ -45,6 +46,8 @@ namespace service_limiter
     private:
         /**
         * @brief Stores the most recent interaction with the service
+        *
+        * will be null until communication_error_==false for the first time.
         *
         */
         ServiceInteraction<TService> most_recent_interaction_;
@@ -79,7 +82,7 @@ namespace service_limiter
          * @param request 
          * @param response 
          */
-        void service_trigger_callback(const RequestPtr& request, ResponseCPtr response);
+        void service_trigger_callback(const RequestPtr& request, ResponsePtr response);
 
         /**
         * @brief Performs a new service call.
@@ -132,23 +135,21 @@ namespace service_limiter
         service_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant, false);
         service_ = create_service<TService>(
             "output_service",
-            [this](const RequestPtr& request, ResponseCPtr response) { this->service_trigger_callback(request, response); },
+            [this](const RequestPtr& request, ResponsePtr response) { this->service_trigger_callback(request, response); },
             rclcpp::ServicesQoS(), service_callback_group_);
     }
 
     template<class TService>
-    void Servicelimiter<TService>::service_trigger_callback([[maybe_unused]] const RequestPtr& request,
-                                                            ResponseCPtr response)
+    void Servicelimiter<TService>::service_trigger_callback(const RequestPtr& request,
+                                                            ResponsePtr response)
     {
-        auto maybe_response = get_response(request);
+        std::optional<ServiceInteraction<TService>> maybe_response = get_response(request);
         if(!maybe_response) {
-            const auto error_response = std::make_shared<Response>();
-            error_response->success = false;
-            error_response->message = "Failed to communicate with service";
-            response = error_response;
+            response->success = false;
+            response->message = "Failed to communicate with service";
             return;
         }
-        response = maybe_response->response;
+        *response = std::move(*(maybe_response->response));
     }
 
     template<class TService>
@@ -159,24 +160,24 @@ namespace service_limiter
         // service calls when already inside of a service callback (i.e. this function)
         // see https://github.com/ros2/rclcpp/issues/773
 
-        std::promise<ResponsePtr> promise;
+        auto promise = std::make_shared<std::promise<ResponsePtr>>();
 
         // Note: async_send_request specifically requires request to be RequestPtr not RequestCPtr
         const auto request_id =
             client_->async_send_request(request, [this, &promise](std::shared_future<ResponsePtr> future_response) {
                 try {
                     const auto client_response = future_response.get();
-                    promise.set_value(client_response);
+                    promise->set_value(client_response);
                 }
                 catch(const std::exception& e) {
-                    promise.set_exception(std::make_exception_ptr(e));
+                    promise->set_exception(std::make_exception_ptr(e));
                 }
             });
 
         // Wait on the future set within the service callback.
         // this allows us to set a timeout and cancel the callback
         // if the service isn't responding
-        auto future = promise.get_future();
+        auto future = promise->get_future();
         if(future.wait_for(1s * service_timeout_s_) != std::future_status::ready || !future.valid()) {
             client_->remove_pending_request(request_id);
             RCLCPP_WARN(get_logger(), "Timed out waiting for service");
@@ -196,7 +197,7 @@ namespace service_limiter
     std::optional<ServiceInteraction<TService>> Servicelimiter<TService>::try_reuse_response(const RequestPtr& request)
     {
         // if our previous communication failed, always try to get new data
-        if(!communication_error_.load()) {
+        if(communication_error_.load()) {
             return std::nullopt;
         }
 

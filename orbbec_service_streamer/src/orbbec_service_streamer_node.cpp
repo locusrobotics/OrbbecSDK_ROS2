@@ -17,6 +17,7 @@ namespace orbbec_camera_service_streamer
         stream_timer_ = create_wall_timer(
             std::chrono::milliseconds((int) (1000.0 / framerate_hz_)), [this]() { this->stream_timer_callback(); }, {},
             false);
+        stream_timer_->reset();
 
         fa_active_streams_sub_ = create_subscription<std_msgs::msg::String>(
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {

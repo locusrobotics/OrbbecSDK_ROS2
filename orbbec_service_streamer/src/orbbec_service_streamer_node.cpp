@@ -31,9 +31,12 @@ namespace orbbec_camera_service_streamer
     {
         const std::string this_topic = frame_stream_pub_->get_topic_name();
         RCLCPP_ERROR_STREAM(get_logger(), "this stream has the topic " << this_topic);
+
         bool this_stream_requested = false;
         std::string streamed_topic;
-        while(std::getline(std::istringstream{active_streams->data}, streamed_topic)) {
+
+        std::istringstream ss(active_streams->data);
+        while(std::getline(ss, streamed_topic)) {
             RCLCPP_ERROR_STREAM(get_logger(), this_topic << " heard " << streamed_topic);
             if(streamed_topic == this_topic) {
                 this_stream_requested = true;
@@ -48,6 +51,7 @@ namespace orbbec_camera_service_streamer
             stop_streaming();
         }
     }
+
 
     void OrbbecCameraServiceStreamer::start_streaming()
     {

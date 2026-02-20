@@ -6,21 +6,28 @@
     <arg name="max_image_age_s" default="0.15"/>
     <arg name="service_timeout_s" default="0.5"/>
     <arg name="framerate_hz" default="5.0"/>
+    <arg name="always_stream_orbbecs" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
+    <arg name="use_filtered" default="true" description="If true, filter the orbbec service call to reduce how many calls get through to the cameras"/>
 
     <group>
         <push_ros_namespace namespace="$(var camera_name)" />
-        <node pkg="orbbec_service_streamer" exec="orbbec_service_limiter_node" output="$(var output)" respawn="True" respawn_delay="1.0">
+        <!-- only active if use_filtered -->
+        <node pkg="orbbec_service_streamer" exec="orbbec_service_limiter_node" if="$(var use_filtered)" output="$(var output)" respawn="True" respawn_delay="1.0">
             <param name="max_image_age_s" value="$(var max_image_age_s)"/>
             <param name="service_timeout_s" value="$(var service_timeout_s)"/>
             <remap from="output_service" to="send_service_trigger/filtered"/>
             <remap from="input_service" to="send_service_trigger"/>
         </node>
 
+        <let name="streamer_input_service" value="send_service_trigger/filtered" if="$(var use_filtered)"/>
+        <let name="streamer_input_service" value="send_service_trigger" unless="$(var use_filtered)"/>
+
         <node pkg="orbbec_service_streamer" exec="orbbec_service_streamer_node" output="$(var output)" respawn="True" respawn_delay="1.0">
             <param name="framerate_hz" value="$(var framerate_hz)"/>
+            <param name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <remap from="output_topic" to="service_stream"/>
             <remap from="control_service" to="service_stream_control"/>
-            <remap from="input_service" to="send_service_trigger/filtered"/>
+            <remap from="input_service" to="$(var streamer_input_service)"/>
             <remap from="fa_active_streams" to="/$(var robot_name)/fa_active_streams"/>
         </node>
     </group>

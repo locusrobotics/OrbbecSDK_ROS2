@@ -19,6 +19,7 @@ namespace orbbec_camera_service_streamer
         void fa_active_streams_callback(const std_msgs::msg::String::ConstSharedPtr& active_streams);
 
         double framerate_hz_;
+        double always_stream_orbbecs_;
         /**
      * @brief controls publishing frames to the stream
      *

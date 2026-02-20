@@ -12,18 +12,25 @@ namespace orbbec_camera_service_streamer
         declare_parameter<double>("framerate_hz", framerate_hz_desc);
         framerate_hz_ = get_parameter("framerate_hz").as_double();
 
+        auto always_stream_orbbecs_desc = rcl_interfaces::msg::ParameterDescriptor();
+        always_stream_orbbecs_desc.description = "Allows for always active camera streaming, instead of just when requested by FA";
+        declare_parameter<bool>("always_stream_orbbecs", always_stream_orbbecs_desc);
+        always_stream_orbbecs_ = get_parameter("always_stream_orbbecs").as_bool();
+
         frame_stream_pub_ = create_publisher<sensor_msgs::msg::Image>("output_topic", 1);
         frame_client_ = create_client<CameraTrigger>("input_service");
         stream_timer_ = create_wall_timer(
             std::chrono::milliseconds((int) (1000.0 / framerate_hz_)), [this]() { this->stream_timer_callback(); }, {},
             false);
-        stream_timer_->reset();
 
         fa_active_streams_sub_ = create_subscription<std_msgs::msg::String>(
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {
                 fa_active_streams_callback(active_streams);
             });
-        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " done init");
+
+        if(always_stream_orbbecs_) {
+            stream_timer_->reset();
+        }
     }
 
     void OrbbecCameraServiceStreamer::fa_active_streams_callback(
@@ -65,15 +72,16 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::stop_streaming()
     {
+        if(always_stream_orbbecs_) { return; }
         RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stop_streaming");
         stream_timer_->cancel();
     }
 
     void OrbbecCameraServiceStreamer::stream_timer_callback()
     {
-        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stream_timer_callback");
         if(!frame_client_->service_is_ready()) {
             RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "Frame server not ready");
+            return;
         }
 
         if(frame_client_->prune_pending_requests() > 0) {

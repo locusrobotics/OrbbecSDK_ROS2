@@ -21,7 +21,7 @@
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_a_right_camera"/>
-        <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
             <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
@@ -31,7 +31,7 @@
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_b_left_camera"/>
-        <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
             <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
@@ -41,7 +41,7 @@
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_b_right_camera"/>
-        <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
             <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
@@ -51,12 +51,12 @@
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="aspen_arm_wrist_camera"/>
-        <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
             <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
         </include>
-    </group> 
+    </group>
 </launch>

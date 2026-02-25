@@ -23,7 +23,7 @@ include_directories(include)
 add_executable(orbbec_service_streamer_node
     src/orbbec_service_streamer_node.cpp
 )
-ament_target_dependencies(orbbec_service_streamer_node 
+ament_target_dependencies(orbbec_service_streamer_node
     rclcpp
     rclcpp_components
     sensor_msgs
@@ -39,7 +39,7 @@ ament_target_dependencies(orbbec_service_streamer_node
 add_executable(orbbec_service_limiter_node
     src/orbbec_service_limiter_node.cpp
 )
-ament_target_dependencies(orbbec_service_limiter_node 
+ament_target_dependencies(orbbec_service_limiter_node
     rclcpp
     rclcpp_components
     sensor_msgs

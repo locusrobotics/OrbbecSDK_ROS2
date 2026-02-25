@@ -72,15 +72,15 @@ namespace service_limiter
 
         /**
          * @brief Timeout for internal service call
-         * 
+         *
          */
         float service_timeout_s_;
 
         /**
          * @brief External service callback
-         * 
-         * @param request 
-         * @param response 
+         *
+         * @param request
+         * @param response
          */
         void service_trigger_callback(const RequestPtr& request, ResponsePtr response);
 
@@ -96,24 +96,24 @@ namespace service_limiter
         bool force_service_interaction(const RequestPtr& request);
 
         /**
-         * @brief Gets a response. Internally decides to re-use previous response or get new one.
-         * 
-         * @param request 
+         * @brief Gets a response. Internally decides to reuse previous response or get new one.
+         *
+         * @param request
          * @return std::optional<ServiceInteraction<TService>> Some response, or None if there was a communication error.
          */
         std::optional<ServiceInteraction<TService>> get_response(const RequestPtr& request);
 
         /**
-         * @brief Attempts to re-use the previous response
-         * 
-         * @param request 
-         * @return std::optional<ServiceInteraction<TService>> Some response, or None if the previous reponse isn't compatiable.
+         * @brief Attempts to reuse the previous response
+         *
+         * @param request
+         * @return std::optional<ServiceInteraction<TService>> Some response, or None if the previous response isn't compatible.
          */
-        std::optional<ServiceInteraction<TService>>  try_reuse_response(const RequestPtr& request);
+        std::optional<ServiceInteraction<TService>> try_reuse_response(const RequestPtr& request);
 
         /**
-         * @brief Function provided during initilization which determines when a old response can be re-used.
-         * 
+         * @brief Function provided during initialization which determines when a old response can be re-used.
+         *
          */
         std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient_;
     };
@@ -124,7 +124,7 @@ namespace service_limiter
       : Node("service_limiter_node"), is_old_response_sufficient_(std::move(is_old_response_sufficient))
     {
         auto service_timeout_desc = rcl_interfaces::msg::ParameterDescriptor();
-        service_timeout_desc.description = "Maximum ammount of time to wait for service";
+        service_timeout_desc.description = "Maximum amount of time to wait for service";
         declare_parameter<float>("service_timeout_s", service_timeout_desc);
         service_timeout_s_ = get_parameter_or("service_timeout_s", 0.1f);
 
@@ -204,10 +204,10 @@ namespace service_limiter
         // otherwise lock the data and check with user provided function
         {
             const std::lock_guard<std::mutex> lock(most_recent_interaction_mutex_);
-            if (is_old_response_sufficient_(request, most_recent_interaction_))
-            {
+            if(is_old_response_sufficient_(request, most_recent_interaction_)) {
                 return most_recent_interaction_;
-            } else {
+            }
+            else {
                 return std::nullopt;
             }
         }
@@ -218,20 +218,21 @@ namespace service_limiter
     {
         // first a quick check if we need to update anything
         auto maybe_response = try_reuse_response(request);
-        if (maybe_response.has_value()) { return maybe_response;}
+        if(maybe_response.has_value()) { return maybe_response; }
 
         {
             // wait for any active request to finish
             const std::lock_guard<std::mutex> lock(client_request_mutex_);
             // see if the previous request updated the data
             auto maybe_response = try_reuse_response(request);
-            if (maybe_response.has_value()) { return maybe_response;}
+            if(maybe_response.has_value()) { return maybe_response; }
 
             // actually perform a new service interaction
             communication_error_.store(force_service_interaction(request));
             if(communication_error_.load()) {
                 return std::nullopt;
-            } else {
+            }
+            else {
                 return most_recent_interaction_;
             }
         }

@@ -37,14 +37,12 @@ namespace orbbec_camera_service_streamer
         const std_msgs::msg::String::ConstSharedPtr& active_streams)
     {
         const std::string this_topic = frame_stream_pub_->get_topic_name();
-        RCLCPP_ERROR_STREAM(get_logger(), "this stream has the topic " << this_topic);
 
         bool this_stream_requested = false;
         std::string streamed_topic;
 
         std::istringstream ss(active_streams->data);
         while(std::getline(ss, streamed_topic)) {
-            RCLCPP_ERROR_STREAM(get_logger(), this_topic << " heard " << streamed_topic);
             if(streamed_topic == this_topic) {
                 this_stream_requested = true;
                 break;
@@ -62,7 +60,7 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::start_streaming()
     {
-        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " start_streaming");
+        RCLCPP_INFO(get_logger(), "Started streaming");
         const bool stream_active = !stream_timer_->is_canceled();
         if(stream_active) {
             return;
@@ -73,14 +71,14 @@ namespace orbbec_camera_service_streamer
     void OrbbecCameraServiceStreamer::stop_streaming()
     {
         if(always_stream_orbbecs_) { return; }
-        RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " stop_streaming");
+        RCLCPP_INFO(get_logger(), "Stopped streaming");
         stream_timer_->cancel();
     }
 
     void OrbbecCameraServiceStreamer::stream_timer_callback()
     {
         if(!frame_client_->service_is_ready()) {
-            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 10000, "Frame server not ready");
+            RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 10000, "Frame server not ready");
             return;
         }
 
@@ -96,7 +94,6 @@ namespace orbbec_camera_service_streamer
                                             "Frame request returned failure: " << response->message);
                 return;
             }
-            RCLCPP_ERROR_STREAM(get_logger(), frame_stream_pub_->get_topic_name() << " publishing frame");
             frame_stream_pub_->publish(response->rgb_image);
         });
     }

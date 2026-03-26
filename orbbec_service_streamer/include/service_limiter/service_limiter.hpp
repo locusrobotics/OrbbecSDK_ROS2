@@ -1,3 +1,6 @@
+#ifndef ORBBEC_SERVICE_STREAMER_SERVICE_LIMITER_HPP
+#define ORBBEC_SERVICE_STREAMER_SERVICE_LIMITER_HPP
+
 #include <functional>
 #include <memory.h>
 #include <rclcpp/rclcpp.hpp>
@@ -16,13 +19,13 @@ namespace service_limiter
     };
 
     /**
- * @brief A class to filter filter calls to a service, re-using previous service calls when possible.
+ * @brief A class to filter calls to a service, re-using previous service calls when possible.
  *      Aims to be as transparent as possible.
  *
  * @tparam TService the service to filter. The service response must have success and message fields.
  */
     template<class TService>
-    class Servicelimiter : public rclcpp::Node {
+    class ServiceLimiter : public rclcpp::Node {
     public:
         using Request = typename TService::Request;
         using RequestPtr = typename TService::Request::SharedPtr;
@@ -38,7 +41,7 @@ namespace service_limiter
      *      More permissive functions will allow for fewer service calls.
      *      Will not ever be called with a null ServiceInteraction.
      */
-        Servicelimiter(
+        ServiceLimiter(
             std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient);
 
         rclcpp::CallbackGroup::SharedPtr service_callback_group_;
@@ -47,7 +50,7 @@ namespace service_limiter
         /**
         * @brief Stores the most recent interaction with the service
         *
-        * will be null until communication_error_==false for the first time.
+        * will be default initialized until communication_error_==false for the first time.
         *
         */
         ServiceInteraction<TService> most_recent_interaction_;
@@ -119,7 +122,7 @@ namespace service_limiter
     };
 
     template<class TService>
-    Servicelimiter<TService>::Servicelimiter(
+    ServiceLimiter<TService>::ServiceLimiter(
         std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient)
       : Node("service_limiter_node"), is_old_response_sufficient_(std::move(is_old_response_sufficient))
     {
@@ -140,7 +143,7 @@ namespace service_limiter
     }
 
     template<class TService>
-    void Servicelimiter<TService>::service_trigger_callback(const RequestPtr& request,
+    void ServiceLimiter<TService>::service_trigger_callback(const RequestPtr& request,
                                                             ResponsePtr response)
     {
         std::optional<ServiceInteraction<TService>> maybe_response = get_response(request);
@@ -149,11 +152,11 @@ namespace service_limiter
             response->message = "Failed to communicate with service";
             return;
         }
-        *response = std::move(*(maybe_response->response));
+        *response = *(maybe_response->response);
     }
 
     template<class TService>
-    bool Servicelimiter<TService>::force_service_interaction(const RequestPtr& request)
+    bool ServiceLimiter<TService>::force_service_interaction(const RequestPtr& request)
     {
         // This function combines std::promise and async_send_request in a very unfortunate way
         // in order to set a timeout on the service call. This is needed due to how ROS handles
@@ -164,7 +167,7 @@ namespace service_limiter
 
         // Note: async_send_request specifically requires request to be RequestPtr not RequestCPtr
         const auto request_id =
-            client_->async_send_request(request, [this, &promise](std::shared_future<ResponsePtr> future_response) {
+            client_->async_send_request(request, [this, promise](std::shared_future<ResponsePtr> future_response) {
                 try {
                     const auto client_response = future_response.get();
                     promise->set_value(client_response);
@@ -194,7 +197,7 @@ namespace service_limiter
     }
 
     template<class TService>
-    std::optional<ServiceInteraction<TService>> Servicelimiter<TService>::try_reuse_response(const RequestPtr& request)
+    std::optional<ServiceInteraction<TService>> ServiceLimiter<TService>::try_reuse_response(const RequestPtr& request)
     {
         // if our previous communication failed, always try to get new data
         if(communication_error_.load()) {
@@ -214,7 +217,7 @@ namespace service_limiter
     }
 
     template<class TService>
-    std::optional<ServiceInteraction<TService>> Servicelimiter<TService>::get_response(const RequestPtr& request)
+    std::optional<ServiceInteraction<TService>> ServiceLimiter<TService>::get_response(const RequestPtr& request)
     {
         // first a quick check if we need to update anything
         auto maybe_response = try_reuse_response(request);
@@ -222,7 +225,7 @@ namespace service_limiter
 
         {
             // wait for any active request to finish
-            const std::lock_guard<std::mutex> lock(client_request_mutex_);
+            const std::lock_guard<std::mutex> client_request_lock(client_request_mutex_);
             // see if the previous request updated the data
             auto maybe_response = try_reuse_response(request);
             if(maybe_response.has_value()) { return maybe_response; }
@@ -233,8 +236,11 @@ namespace service_limiter
                 return std::nullopt;
             }
             else {
+                const std::lock_guard<std::mutex> interaction_lock(most_recent_interaction_mutex_);
                 return most_recent_interaction_;
             }
         }
     }
 }// namespace service_limiter
+
+#endif// ORBBEC_SERVICE_STREAMER_SERVICE_LIMITER_HPP

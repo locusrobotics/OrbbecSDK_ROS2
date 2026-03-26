@@ -26,7 +26,6 @@
             <param name="framerate_hz" value="$(var framerate_hz)"/>
             <param name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <remap from="output_topic" to="service_stream"/>
-            <remap from="control_service" to="service_stream_control"/>
             <remap from="input_service" to="$(var streamer_input_service)"/>
             <remap from="fa_active_streams" to="/$(var robot_name)/fa_active_streams"/>
         </node>

@@ -1,3 +1,6 @@
+#ifndef ORBBEC_SERVICE_LIMITER_ORBBEC_SERVICE_LIMITER_NODE_HPP
+#define ORBBEC_SERVICE_LIMITER_ORBBEC_SERVICE_LIMITER_NODE_HPP
+
 #include "service_limiter/service_limiter.hpp"
 #include <orbbec_camera_msgs/srv/camera_trigger.hpp>
 #include <rclcpp/rclcpp.hpp>
@@ -6,9 +9,9 @@ namespace orbbec_service_limiter
 {
     using CameraTrigger = orbbec_camera_msgs::srv::CameraTrigger;
     using service_limiter::ServiceInteraction;
-    using service_limiter::Servicelimiter;
+    using service_limiter::ServiceLimiter;
 
-    class OrbbecServiceLimiterNode : public Servicelimiter<CameraTrigger> {
+    class OrbbecServiceLimiterNode : public ServiceLimiter<CameraTrigger> {
     public:
         OrbbecServiceLimiterNode();
 
@@ -20,3 +23,5 @@ namespace orbbec_service_limiter
                                         const ServiceInteraction<CameraTrigger>& prior_interaction) const;
     };
 }// namespace orbbec_service_limiter
+
+#endif// ORBBEC_SERVICE_LIMITER_ORBBEC_SERVICE_LIMITER_NODE_HPP

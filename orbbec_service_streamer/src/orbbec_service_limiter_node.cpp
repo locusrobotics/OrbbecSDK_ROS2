@@ -4,7 +4,7 @@
 namespace orbbec_service_limiter
 {
     OrbbecServiceLimiterNode::OrbbecServiceLimiterNode()
-      : Servicelimiter<CameraTrigger>(std::bind(&OrbbecServiceLimiterNode::is_old_response_sufficient, this,
+      : ServiceLimiter<CameraTrigger>(std::bind(&OrbbecServiceLimiterNode::is_old_response_sufficient, this,
                                                 std::placeholders::_1, std::placeholders::_2))
     {
         auto max_image_age_desc = rcl_interfaces::msg::ParameterDescriptor();
@@ -22,7 +22,7 @@ namespace orbbec_service_limiter
             return false;
         }
 
-        // requests are always empty-- thus compatiable-- so we just cap the age
+        // requests are always empty-- thus compatible-- so we just cap the age
         return now() - prior_interaction.time < rclcpp::Duration::from_seconds(max_image_age_s_);
     }
 

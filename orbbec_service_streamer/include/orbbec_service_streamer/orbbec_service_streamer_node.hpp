@@ -1,3 +1,6 @@
+#ifndef ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
+#define ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
+
 #include <orbbec_camera_msgs/srv/camera_trigger.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/image.hpp>
@@ -19,7 +22,7 @@ namespace orbbec_camera_service_streamer
         void fa_active_streams_callback(const std_msgs::msg::String::ConstSharedPtr& active_streams);
 
         double framerate_hz_;
-        double always_stream_orbbecs_;
+        bool always_stream_orbbecs_;
         /**
      * @brief controls publishing frames to the stream
      *
@@ -35,3 +38,5 @@ namespace orbbec_camera_service_streamer
         void stop_streaming();
     };
 }// namespace orbbec_camera_service_streamer
+
+#endif// ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP

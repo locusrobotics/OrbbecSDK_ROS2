@@ -8,14 +8,22 @@ namespace orbbec_camera_service_streamer
     OrbbecCameraServiceStreamer::OrbbecCameraServiceStreamer() : Node("orbbec_camera_service_streamer_node")
     {
         auto framerate_hz_desc = rcl_interfaces::msg::ParameterDescriptor();
-        framerate_hz_desc.description = "framerate to stream at";
-        declare_parameter<double>("framerate_hz", framerate_hz_desc);
-        framerate_hz_ = get_parameter("framerate_hz").as_double();
+        framerate_hz_desc.description = "framerate to stream pick cameras at";
+        framerate_hz_ = declare_parameter<double>("framerate_hz", 1.0, framerate_hz_desc);
+
+        // Validate and clamp framerate_hz_ to a reasonable range
+        if(framerate_hz_ <= 0.0) {
+            RCLCPP_WARN(get_logger(), "framerate_hz must be positive, clamping to 1.0 Hz");
+            framerate_hz_ = 1.0;
+        }
+        else if(framerate_hz_ > 60.0) {
+            RCLCPP_WARN(get_logger(), "framerate_hz is too high, clamping to 60.0 Hz");
+            framerate_hz_ = 60.0;
+        }
 
         auto always_stream_orbbecs_desc = rcl_interfaces::msg::ParameterDescriptor();
         always_stream_orbbecs_desc.description = "Allows for always active camera streaming, instead of just when requested by FA";
-        declare_parameter<bool>("always_stream_orbbecs", always_stream_orbbecs_desc);
-        always_stream_orbbecs_ = get_parameter("always_stream_orbbecs").as_bool();
+        always_stream_orbbecs_ = declare_parameter<bool>("always_stream_orbbecs", false, always_stream_orbbecs_desc);
 
         frame_stream_pub_ = create_publisher<sensor_msgs::msg::Image>("output_topic", 1);
         frame_client_ = create_client<CameraTrigger>("input_service");

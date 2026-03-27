@@ -9,7 +9,7 @@ namespace orbbec_service_limiter
     {
         auto max_image_age_desc = rcl_interfaces::msg::ParameterDescriptor();
         max_image_age_desc.description = "Maximum age of old camera frame that can be re-used";
-        declare_parameter<double>("max_image_age_s", max_image_age_desc);
+        declare_parameter<double>("max_image_age_s", 0.5, max_image_age_desc);
         max_image_age_s_ = get_parameter("max_image_age_s").as_double();
     }
 

@@ -1,6 +1,6 @@
 <launch>
-    <arg name="max_image_age_s" default="0.15"/>
-    <arg name="service_timeout_s" default="10.0"/>
+    <arg name="max_image_age_s" default="0.5"/>
+    <arg name="service_timeout_s" default="0.4"/>
     <arg name="framerate_hz" default="5.0"/>
     <arg name="namespace" description="namespace to be applied to nodes"/>
     <arg name="robot_name" description="name of robot"/>

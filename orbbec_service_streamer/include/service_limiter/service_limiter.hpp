@@ -79,6 +79,8 @@ namespace service_limiter
          */
         float service_timeout_s_;
 
+        std::atomic<int> request_counter_{0};
+
         /**
          * @brief External service callback
          *
@@ -219,24 +221,37 @@ namespace service_limiter
     template<class TService>
     std::optional<ServiceInteraction<TService>> ServiceLimiter<TService>::get_response(const RequestPtr& request)
     {
+        int request_id = request_counter_.fetch_add(1);
+        RCLCPP_WARN(get_logger(), "Received request %d", request_id);
         // first a quick check if we need to update anything
         auto maybe_response = try_reuse_response(request);
-        if(maybe_response.has_value()) { return maybe_response; }
+        if(maybe_response.has_value()) {
+            RCLCPP_WARN(get_logger(), "Using old response");
+            return maybe_response;
+        }
+        RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (1/2) Old response insufficient");
 
         {
             // wait for any active request to finish
             const std::lock_guard<std::mutex> client_request_lock(client_request_mutex_);
             // see if the previous request updated the data
             auto maybe_response = try_reuse_response(request);
-            if(maybe_response.has_value()) { return maybe_response; }
+            if(maybe_response.has_value()) {
+                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (2/2) Old response sufficient");
+                return maybe_response;
+            }
+
+            RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (2/2) Old response still insufficient, forcing interaction");
 
             // actually perform a new service interaction
             communication_error_.store(force_service_interaction(request));
             if(communication_error_.load()) {
+                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] Service interaction failed");
                 return std::nullopt;
             }
             else {
                 const std::lock_guard<std::mutex> interaction_lock(most_recent_interaction_mutex_);
+                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] Service interaction succeeded");
                 return most_recent_interaction_;
             }
         }

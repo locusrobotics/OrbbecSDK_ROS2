@@ -7,8 +7,6 @@
 
 namespace orbbec_camera_service_streamer
 {
-    using namespace std::chrono_literals;
-
     OrbbecCameraServiceStreamer::OrbbecCameraServiceStreamer() : Node("orbbec_camera_service_streamer_node")
     {
         auto framerate_hz_desc = rcl_interfaces::msg::ParameterDescriptor();

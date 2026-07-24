@@ -1,15 +1,33 @@
 #ifndef ORBBEC_SERVICE_STREAMER_SERVICE_LIMITER_HPP
 #define ORBBEC_SERVICE_STREAMER_SERVICE_LIMITER_HPP
 
+#include <atomic>
+#include <chrono>
+#include <cmath>
 #include <functional>
-#include <memory.h>
+#include <future>
+#include <limits>
+#include <memory>
+#include <mutex>
+#include <optional>
 #include <rclcpp/rclcpp.hpp>
 #include <sstream>
+#include <stdexcept>
+#include <string>
 #include <thread>
+#include <utility>
 
 namespace service_limiter
 {
-    using namespace std::chrono_literals;
+    class ScopeExit {
+    public:
+        explicit ScopeExit(std::function<void()> callback) : callback_(std::move(callback)) {}
+
+        ~ScopeExit() { callback_(); }
+
+    private:
+        std::function<void()> callback_;
+    };
 
     inline std::string thread_id_str()
     {
@@ -23,8 +41,9 @@ namespace service_limiter
     {
         typename TService::Request::ConstSharedPtr request;
         typename TService::Response::ConstSharedPtr response;
-        /** @brief time of interaction */
-        rclcpp::Time time;
+        /** @brief Receipt timestamps for calculating cache expiry. */
+        rclcpp::Time received_at_ros;
+        std::chrono::steady_clock::time_point received_at_steady;
     };
 
     /**
@@ -51,9 +70,10 @@ namespace service_limiter
      *      Will not ever be called with a null ServiceInteraction.
      */
         ServiceLimiter(
-            std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient);
+            std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient,
+            const rclcpp::NodeOptions& node_options = rclcpp::NodeOptions());
 
-        rclcpp::CallbackGroup::SharedPtr service_callback_group_;
+        void add_service_callback_group(rclcpp::Executor& executor);
 
     private:
         /**
@@ -75,18 +95,19 @@ namespace service_limiter
         *
         */
         typename rclcpp::Client<TService>::SharedPtr client_;
-        std::mutex client_request_mutex_;
+        rclcpp::CallbackGroup::SharedPtr client_callback_group_;
         /**
         * @brief The new service we are publishing
         *
         */
         typename rclcpp::Service<TService>::SharedPtr service_;
+        rclcpp::CallbackGroup::SharedPtr service_callback_group_;
 
         /**
          * @brief Timeout for internal service call
          *
          */
-        float service_timeout_s_;
+        double service_timeout_s_;
 
         std::atomic<int> request_counter_{0};
         std::atomic<int> active_service_callbacks_{0};
@@ -135,24 +156,29 @@ namespace service_limiter
 
     template<class TService>
     ServiceLimiter<TService>::ServiceLimiter(
-        std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient)
-      : Node("service_limiter_node"), is_old_response_sufficient_(std::move(is_old_response_sufficient))
+        std::function<bool(const RequestCPtr&, const ServiceInteraction<TService>&)> is_old_response_sufficient,
+        const rclcpp::NodeOptions& node_options)
+      : Node("service_limiter_node", node_options), is_old_response_sufficient_(std::move(is_old_response_sufficient))
     {
         auto service_timeout_desc = rcl_interfaces::msg::ParameterDescriptor();
         service_timeout_desc.description = "Maximum amount of time to wait for service";
-        declare_parameter<float>("service_timeout_s", service_timeout_desc);
-        service_timeout_s_ = get_parameter_or("service_timeout_s", 0.1f);
+        service_timeout_desc.read_only = true;
+        rcl_interfaces::msg::FloatingPointRange service_timeout_range;
+        service_timeout_range.from_value = std::numeric_limits<double>::min();
+        service_timeout_range.to_value = std::numeric_limits<double>::max();
+        service_timeout_range.step = 0.0;
+        service_timeout_desc.floating_point_range.push_back(service_timeout_range);
+        service_timeout_s_ = declare_parameter<double>("service_timeout_s", 0.1, service_timeout_desc);
+        if(!std::isfinite(service_timeout_s_) || service_timeout_s_ <= 0.0) {
+            throw std::invalid_argument("service_timeout_s must be finite and positive");
+        }
 
-        RCLCPP_WARN(get_logger(), "hardware_concurrency = %u", std::thread::hardware_concurrency());
+        client_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant, true);
+        client_ = create_client<TService>("input_service", rclcpp::ServicesQoS(), client_callback_group_);
 
-        client_ = create_client<TService>("input_service");
+        RCLCPP_DEBUG(get_logger(), "Service timeout: %.0f ms", service_timeout_s_ * 1000.0);
 
-        RCLCPP_WARN(get_logger(), "Service timeout: %.0f ms", service_timeout_s_ * 1000.0);
-
-        // we need to process service requests in parallel
-        // automatically_add_to_executor_with_node=true doesn't seem to be working, so we need
-        // to manually add this to the executor in whatever main function is used for this node
-        service_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant, false);
+        service_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
         service_ = create_service<TService>(
             "output_service",
             [this](const RequestPtr& request, ResponsePtr response) { this->service_trigger_callback(request, response); },
@@ -160,25 +186,44 @@ namespace service_limiter
     }
 
     template<class TService>
+    void ServiceLimiter<TService>::add_service_callback_group(rclcpp::Executor& executor)
+    {
+        executor.add_callback_group(service_callback_group_, get_node_base_interface());
+    }
+
+    template<class TService>
     void ServiceLimiter<TService>::service_trigger_callback(const RequestPtr& request,
                                                             ResponsePtr response)
     {
         int active = active_service_callbacks_.fetch_add(1) + 1;
-        RCLCPP_WARN(get_logger(), "service_trigger_callback ENTER on thread %s (active_callbacks=%d)",
-                    thread_id_str().c_str(), active);
+        RCLCPP_DEBUG(get_logger(), "service_trigger_callback ENTER on thread %s (active_callbacks=%d)",
+                     thread_id_str().c_str(), active);
+        const ScopeExit decrement_active_callbacks([this]() {
+            const int remaining = active_service_callbacks_.fetch_sub(1) - 1;
+            RCLCPP_DEBUG(get_logger(), "service_trigger_callback EXIT on thread %s (active_callbacks=%d)",
+                         thread_id_str().c_str(), remaining);
+        });
 
-        std::optional<ServiceInteraction<TService>> maybe_response = get_response(request);
+        try {
+            const auto maybe_response = get_response(request);
+            if(maybe_response) {
+                *response = *(maybe_response->response);
+                return;
+            }
 
-        active = active_service_callbacks_.fetch_sub(1) - 1;
-        RCLCPP_WARN(get_logger(), "service_trigger_callback EXIT on thread %s (active_callbacks=%d)",
-                    thread_id_str().c_str(), active);
-
-        if(!maybe_response) {
             response->success = false;
             response->message = "Failed to communicate with service";
-            return;
         }
-        *response = *(maybe_response->response);
+        catch(const std::exception& exception) {
+            RCLCPP_WARN(get_logger(), "Service request failed: %s", exception.what());
+            response->success = false;
+            response->message = "Service request failed";
+        }
+        catch(...) {
+            RCLCPP_WARN(get_logger(), "Service request failed with an unknown exception");
+            response->success = false;
+            response->message = "Service request failed";
+        }
     }
 
     template<class TService>
@@ -192,64 +237,51 @@ namespace service_limiter
         auto promise = std::make_shared<std::promise<ResponsePtr>>();
         auto timed_out = std::make_shared<std::atomic<bool>>(false);
 
-        auto send_time_steady = std::chrono::steady_clock::now();
-        auto send_time_ros = now();
-        RCLCPP_WARN(get_logger(), "[force] Sending async request on thread %s at ROS time %f (active_callbacks=%d)",
-                    thread_id_str().c_str(), send_time_ros.seconds(), active_service_callbacks_.load());
-
-        const auto request_id =
-            client_->async_send_request(request, [this, promise, timed_out, send_time_steady](std::shared_future<ResponsePtr> future_response) {
-                auto elapsed_ms = std::chrono::duration<double, std::milli>(
-                                      std::chrono::steady_clock::now() - send_time_steady)
-                                      .count();
-                bool was_timed_out = timed_out->load();
-                RCLCPP_WARN(get_logger(),
-                            "[force] Client callback fired on thread %s, %.1f ms after send, timed_out=%s (active_callbacks=%d)",
-                            thread_id_str().c_str(), elapsed_ms,
-                            was_timed_out ? "YES" : "no",
-                            active_service_callbacks_.load());
-                if(was_timed_out) {
-                    // Promise is already abandoned, don't set it
-                    RCLCPP_WARN(get_logger(), "[force] Callback arrived AFTER timeout — response was discarded");
-                    return;
-                }
-                try {
-                    const auto client_response = future_response.get();
-                    promise->set_value(client_response);
-                }
-                catch(const std::exception& e) {
-                    promise->set_exception(std::make_exception_ptr(e));
-                }
-            });
-
-        // Wait on the future set within the service callback.
-        // this allows us to set a timeout and cancel the callback
-        // if the service isn't responding
         auto future = promise->get_future();
-        auto wait_start = std::chrono::steady_clock::now();
-        auto status = future.wait_for(1s * service_timeout_s_);
-        auto wait_elapsed_ms = std::chrono::duration<double, std::milli>(
-                                   std::chrono::steady_clock::now() - wait_start)
-                                   .count();
+        const auto logger = get_logger();
 
-        if(status != std::future_status::ready || !future.valid()) {
-            timed_out->store(true);
-            auto removed = client_->remove_pending_request(request_id);
-            RCLCPP_WARN(get_logger(),
-                        "[force] Timed out after %.1f ms (timeout=%.0f ms), remove_pending_request returned %s, thread %s",
-                        wait_elapsed_ms, service_timeout_s_ * 1000.0,
-                        removed ? "true" : "false",
-                        thread_id_str().c_str());
+        try {
+            const auto request_id = client_->async_send_request(
+                request, [logger, promise, timed_out](std::shared_future<ResponsePtr> future_response) {
+                    if(timed_out->load()) {
+                        RCLCPP_DEBUG(logger, "Discarding client response received after limiter timeout");
+                        return;
+                    }
+                    try {
+                        promise->set_value(future_response.get());
+                    }
+                    catch(...) {
+                        try {
+                            promise->set_exception(std::current_exception());
+                        }
+                        catch(const std::future_error&) {
+                        }
+                    }
+                });
+
+            const auto status = future.wait_for(std::chrono::duration<double>(service_timeout_s_));
+            if(status != std::future_status::ready) {
+                timed_out->store(true);
+                client_->remove_pending_request(request_id);
+                RCLCPP_WARN(logger, "Timed out waiting %.0f ms for upstream service response", service_timeout_s_ * 1000.0);
+                return true;
+            }
+
+            const ResponsePtr client_response = future.get();
+            const auto received_at_steady = std::chrono::steady_clock::now();
+            const auto received_at_ros = now();
+            const std::lock_guard<std::mutex> lock(most_recent_interaction_mutex_);
+            most_recent_interaction_ = {request, client_response, received_at_ros, received_at_steady};
+            return false;
+        }
+        catch(const std::exception& exception) {
+            RCLCPP_WARN(logger, "Upstream service request failed: %s", exception.what());
             return true;
         }
-
-        const ResponsePtr client_response = future.get();
-
-        {
-            const std::lock_guard<std::mutex> lock(most_recent_interaction_mutex_);
-            most_recent_interaction_ = {request, client_response, now()};
+        catch(...) {
+            RCLCPP_WARN(logger, "Upstream service request failed with an unknown exception");
+            return true;
         }
-        return false;
     }
 
     template<class TService>
@@ -260,61 +292,33 @@ namespace service_limiter
             return std::nullopt;
         }
 
-        // otherwise lock the data and check with user provided function
-        {
-            const std::lock_guard<std::mutex> lock(most_recent_interaction_mutex_);
-            if(is_old_response_sufficient_(request, most_recent_interaction_)) {
-                return most_recent_interaction_;
-            }
-            else {
-                return std::nullopt;
-            }
+        const std::lock_guard<std::mutex> lock(most_recent_interaction_mutex_);
+        if(is_old_response_sufficient_(request, most_recent_interaction_)) {
+            return most_recent_interaction_;
         }
+        return std::nullopt;
     }
 
     template<class TService>
     std::optional<ServiceInteraction<TService>> ServiceLimiter<TService>::get_response(const RequestPtr& request)
     {
-        int request_id = request_counter_.fetch_add(1);
-        RCLCPP_WARN(get_logger(), "Received request %d on thread %s", request_id, thread_id_str().c_str());
-        // first a quick check if we need to update anything
-        auto maybe_response = try_reuse_response(request);
+        const int request_id = request_counter_.fetch_add(1);
+        RCLCPP_DEBUG(get_logger(), "Received request %d on thread %s", request_id, thread_id_str().c_str());
+        const auto maybe_response = try_reuse_response(request);
         if(maybe_response.has_value()) {
-            RCLCPP_WARN(get_logger(), "[%d] Using old response", request_id);
+            RCLCPP_DEBUG(get_logger(), "[%d] Using old response", request_id);
             return maybe_response;
         }
-        RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (1/2) Old response insufficient (comm_error=" << communication_error_.load() << ")");
+        RCLCPP_DEBUG(get_logger(), "[%d] Old response insufficient (comm_error=%s)", request_id,
+                     communication_error_.load() ? "true" : "false");
 
-        {
-            // wait for any active request to finish
-            auto mutex_wait_start = std::chrono::steady_clock::now();
-            const std::lock_guard<std::mutex> client_request_lock(client_request_mutex_);
-            auto mutex_wait_ms = std::chrono::duration<double, std::milli>(
-                                     std::chrono::steady_clock::now() - mutex_wait_start)
-                                     .count();
-            RCLCPP_WARN(get_logger(), "[%d] Acquired client_request_mutex_ after %.1f ms", request_id, mutex_wait_ms);
-
-            // see if the previous request updated the data
-            auto maybe_response = try_reuse_response(request);
-            if(maybe_response.has_value()) {
-                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (2/2) Old response sufficient");
-                return maybe_response;
-            }
-
-            RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] (2/2) Old response still insufficient, forcing interaction (comm_error=" << communication_error_.load() << ")");
-
-            // actually perform a new service interaction
-            communication_error_.store(force_service_interaction(request));
-            if(communication_error_.load()) {
-                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] Service interaction failed");
-                return std::nullopt;
-            }
-            else {
-                const std::lock_guard<std::mutex> interaction_lock(most_recent_interaction_mutex_);
-                RCLCPP_WARN_STREAM(get_logger(), "[" << request_id << "] Service interaction succeeded");
-                return most_recent_interaction_;
-            }
+        communication_error_.store(force_service_interaction(request));
+        if(communication_error_.load()) {
+            return std::nullopt;
         }
+
+        const std::lock_guard<std::mutex> interaction_lock(most_recent_interaction_mutex_);
+        return most_recent_interaction_;
     }
 }// namespace service_limiter
 

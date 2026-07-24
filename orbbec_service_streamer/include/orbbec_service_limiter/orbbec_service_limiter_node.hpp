@@ -13,10 +13,10 @@ namespace orbbec_service_limiter
 
     class OrbbecServiceLimiterNode : public ServiceLimiter<CameraTrigger> {
     public:
-        OrbbecServiceLimiterNode();
+        explicit OrbbecServiceLimiterNode(const rclcpp::NodeOptions& node_options = rclcpp::NodeOptions());
 
     private:
-        /** @brief maximum age of a frame before we need to request a new one */
+        /** @brief Maximum camera-frame age that may be re-used. */
         double max_image_age_s_;
 
         bool is_old_response_sufficient([[maybe_unused]] const CameraTrigger::Request::ConstSharedPtr& current_request,

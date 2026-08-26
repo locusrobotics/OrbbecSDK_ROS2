@@ -7,6 +7,8 @@
 
 namespace orbbec_service_limiter
 {
+
+
     OrbbecServiceLimiterNode::OrbbecServiceLimiterNode(const rclcpp::NodeOptions& node_options)
       : ServiceLimiter<CameraTrigger>(std::bind(&OrbbecServiceLimiterNode::is_old_response_sufficient, this,
                                                 std::placeholders::_1, std::placeholders::_2),

@@ -6,6 +6,7 @@
     <arg name="robot_name" description="name of robot"/>
     <arg name="always_stream_orbbecs" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
     <arg name="use_filtered" default="true" description="If true, filter the orbbec service call to reduce how many calls get through to the cameras"/>
+    <arg name="verbose_logging" default="false" description="Enable verbose service limiter logging"/>
 
     <group>
         <push_ros_namespace namespace="$(var namespace)" />
@@ -47,6 +48,7 @@
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
+            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include> -->
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
@@ -57,6 +59,7 @@
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
+            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
     </group>
 </launch>

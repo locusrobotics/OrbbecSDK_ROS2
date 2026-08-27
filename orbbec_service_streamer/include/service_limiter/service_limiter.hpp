@@ -108,6 +108,7 @@ namespace service_limiter
          *
          */
         double service_timeout_s_;
+        bool verbose_logging_;
 
         std::atomic<int> request_counter_{0};
         std::atomic<int> active_service_callbacks_{0};
@@ -173,10 +174,17 @@ namespace service_limiter
             throw std::invalid_argument("service_timeout_s must be finite and positive");
         }
 
+        auto verbose_logging_desc = rcl_interfaces::msg::ParameterDescriptor();
+        verbose_logging_desc.description = "Enable verbose service limiter logging";
+        verbose_logging_desc.read_only = true;
+        verbose_logging_ = declare_parameter<bool>("verbose_logging", false, verbose_logging_desc);
+
         client_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::Reentrant, true);
         client_ = create_client<TService>("input_service", rclcpp::ServicesQoS(), client_callback_group_);
 
-        RCLCPP_DEBUG(get_logger(), "Service timeout: %.0f ms", service_timeout_s_ * 1000.0);
+        if(verbose_logging_) {
+            RCLCPP_DEBUG(get_logger(), "Service timeout: %.0f ms", service_timeout_s_ * 1000.0);
+        }
 
         service_callback_group_ = create_callback_group(rclcpp::CallbackGroupType::MutuallyExclusive, false);
         service_ = create_service<TService>(
@@ -195,13 +203,17 @@ namespace service_limiter
     void ServiceLimiter<TService>::service_trigger_callback(const RequestPtr& request,
                                                             ResponsePtr response)
     {
-        int active = active_service_callbacks_.fetch_add(1) + 1;
-        RCLCPP_DEBUG(get_logger(), "service_trigger_callback ENTER on thread %s (active_callbacks=%d)",
-                     thread_id_str().c_str(), active);
+        const int active = active_service_callbacks_.fetch_add(1) + 1;
+        if(verbose_logging_) {
+            RCLCPP_DEBUG(get_logger(), "service_trigger_callback ENTER on thread %s (active_callbacks=%d)",
+                         thread_id_str().c_str(), active);
+        }
         const ScopeExit decrement_active_callbacks([this]() {
             const int remaining = active_service_callbacks_.fetch_sub(1) - 1;
-            RCLCPP_DEBUG(get_logger(), "service_trigger_callback EXIT on thread %s (active_callbacks=%d)",
-                         thread_id_str().c_str(), remaining);
+            if(verbose_logging_) {
+                RCLCPP_DEBUG(get_logger(), "service_trigger_callback EXIT on thread %s (active_callbacks=%d)",
+                             thread_id_str().c_str(), remaining);
+            }
         });
 
         try {
@@ -239,12 +251,15 @@ namespace service_limiter
 
         auto future = promise->get_future();
         const auto logger = get_logger();
+        const bool verbose_logging = verbose_logging_;
 
         try {
             const auto request_id = client_->async_send_request(
-                request, [logger, promise, timed_out](std::shared_future<ResponsePtr> future_response) {
+                request, [logger, promise, timed_out, verbose_logging](std::shared_future<ResponsePtr> future_response) {
                     if(timed_out->load()) {
-                        RCLCPP_DEBUG(logger, "Discarding client response received after limiter timeout");
+                        if(verbose_logging) {
+                            RCLCPP_DEBUG(logger, "Discarding client response received after limiter timeout");
+                        }
                         return;
                     }
                     try {
@@ -303,14 +318,20 @@ namespace service_limiter
     std::optional<ServiceInteraction<TService>> ServiceLimiter<TService>::get_response(const RequestPtr& request)
     {
         const int request_id = request_counter_.fetch_add(1);
-        RCLCPP_DEBUG(get_logger(), "Received request %d on thread %s", request_id, thread_id_str().c_str());
+        if(verbose_logging_) {
+            RCLCPP_DEBUG(get_logger(), "Received request %d on thread %s", request_id, thread_id_str().c_str());
+        }
         const auto maybe_response = try_reuse_response(request);
         if(maybe_response.has_value()) {
-            RCLCPP_DEBUG(get_logger(), "[%d] Using old response", request_id);
+            if(verbose_logging_) {
+                RCLCPP_DEBUG(get_logger(), "[%d] Using old response", request_id);
+            }
             return maybe_response;
         }
-        RCLCPP_DEBUG(get_logger(), "[%d] Old response insufficient (comm_error=%s)", request_id,
-                     communication_error_.load() ? "true" : "false");
+        if(verbose_logging_) {
+            RCLCPP_DEBUG(get_logger(), "[%d] Old response insufficient (comm_error=%s)", request_id,
+                         communication_error_.load() ? "true" : "false");
+        }
 
         communication_error_.store(force_service_interaction(request));
         if(communication_error_.load()) {

@@ -8,6 +8,7 @@
     <arg name="framerate_hz" default="5.0"/>
     <arg name="always_stream_orbbecs" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
     <arg name="use_filtered" default="true" description="If true, filter the orbbec service call to reduce how many calls get through to the cameras"/>
+    <arg name="verbose_logging" default="false" description="Enable verbose service limiter logging"/>
 
     <group>
         <push_ros_namespace namespace="$(var camera_name)" />
@@ -15,6 +16,7 @@
         <node pkg="orbbec_service_streamer" exec="orbbec_service_limiter_node" if="$(var use_filtered)" output="$(var output)" respawn="True" respawn_delay="1.0">
             <param name="max_image_age_s" value="$(var max_image_age_s)"/>
             <param name="service_timeout_s" value="$(var service_timeout_s)"/>
+            <param name="verbose_logging" value="$(var verbose_logging)"/>
             <remap from="output_service" to="send_service_trigger/filtered"/>
             <remap from="input_service" to="send_service_trigger"/>
         </node>

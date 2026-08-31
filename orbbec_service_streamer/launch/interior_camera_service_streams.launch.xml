@@ -18,6 +18,7 @@
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
+            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
@@ -28,6 +29,7 @@
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
+            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
@@ -38,6 +40,7 @@
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <arg name="use_filtered" value="$(var use_filtered)"/>
+            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">

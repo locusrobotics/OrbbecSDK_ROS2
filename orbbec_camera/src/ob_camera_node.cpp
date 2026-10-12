@@ -4302,6 +4302,9 @@ bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &fr
   const int expected_height = height_.count(stream_index) ? height_[stream_index] : -1;
   return decodeColorFrameToRGB(frame, buffer, decoder, *filter, expected_width, expected_height);
 }
+  RCLCPP_INFO_THROTTLE(logger_, *(node_->get_clock()), 10000,
+                       "Color frame decode path: %s (frame format=%d)",
+                       is_decoded ? "hardware" : "software", static_cast<int>(frame->getFormat()));
 
 std::shared_ptr<ob::Frame> OBCameraNode::decodeIRMJPGFrame(
     const std::shared_ptr<ob::Frame> &frame) {

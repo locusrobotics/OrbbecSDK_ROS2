@@ -610,6 +610,11 @@ void OBCameraNode::clean() noexcept {
 
   RCLCPP_DEBUG_STREAM(logger_, "Clean up buffers");
   try {
+    {
+      std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
+      latest_frame_set_.reset();
+      latest_frame_set_arrival_steady_us_ = 0;
+    }
     delete[] rgb_buffer_;
     rgb_buffer_ = nullptr;
     delete[] rgb_buffer_left_;
@@ -2355,6 +2360,13 @@ void OBCameraNode::stopStreams() {
     RCLCPP_ERROR_STREAM(logger_, "Failed to stop pipeline");
     set_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN);
   }
+
+  // Streams are stopped; the retained frameset is no longer the latest frame
+  {
+    std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
+    latest_frame_set_.reset();
+    latest_frame_set_arrival_steady_us_ = 0;
+  }
 }
 
 void OBCameraNode::stopIMU() {
@@ -3960,6 +3972,11 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
 
     auto final_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     auto final_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
+    {
+      std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
+      latest_frame_set_ = frame_set;
+      latest_frame_set_arrival_steady_us_ = frame_set_arrival_steady_us;
+    }
     if (frame_timestamp_csv_logger_ && frame_timestamp_csv_logger_->enabled()) {
       const bool track_color = enable_stream_[COLOR] && static_cast<bool>(final_color_frame);
       const bool track_depth = enable_stream_[DEPTH] && static_cast<bool>(final_depth_frame);

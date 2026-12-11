@@ -1,0 +1,10 @@
+<launch>
+
+  <arg name="namespace" default="" />
+  <arg name="camera_name" default="inward_a_right_camera" />
+
+  <node pkg="orbbec_camera_py" exec="trigger_once" output="both">
+    <param name="camera_name" value="$(var namespace)/$(var camera_name)"/>
+  </node>
+
+</launch>

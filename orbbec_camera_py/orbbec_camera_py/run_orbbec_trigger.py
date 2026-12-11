@@ -7,6 +7,7 @@ from typing import cast
 import time
 import rclpy
 from rclpy.node import Node
+from rclpy.qos import QoSProfile, ReliabilityPolicy, HistoryPolicy
 from cv_bridge import CvBridge
 from sensor_msgs.msg import Image, CameraInfo
 from orbbec_camera_msgs.srv import CameraTrigger
@@ -19,11 +20,18 @@ class OrbbecTriggerNode(Node):
         self.declare_parameter("camera_name", rclpy.Parameter.Type.STRING)
         self.declare_parameter("trigger_period", rclpy.Parameter.Type.DOUBLE)
 
+        # KEEP_ALL + RELIABLE makes rmw_zenoh use blocking congestion control,
+        # so large images are not dropped on constrained links
+        image_qos = QoSProfile(
+            reliability=ReliabilityPolicy.RELIABLE,
+            history=HistoryPolicy.KEEP_ALL,
+            depth=1,
+        )
         self.img_publisher = self.create_publisher(
-            Image, "~/trigger_rgb_image", 1
+            Image, "~/trigger_rgb_image", image_qos
         )
         self.depth_img_publisher = self.create_publisher(
-            Image, "~/trigger_depth_image", 1
+            Image, "~/trigger_depth_image", image_qos
         )
         self.bridge = CvBridge()
 

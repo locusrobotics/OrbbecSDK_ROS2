@@ -786,6 +786,11 @@ class OBCameraNode {
   int warmup_trigger_frame_threshold_ = 10;
   bool software_trigger_enabled_ = false;
   int frames_per_trigger_ = 2;
+  // Latest-frameset buffer for the snapshot service in streaming mode.
+  // Holds the compressed (undecoded) frameset; color is decoded on demand.
+  std::mutex latest_frame_set_lock_;
+  std::shared_ptr<ob::FrameSet> latest_frame_set_;
+  int64_t latest_frame_set_arrival_steady_us_ = 0;
   bool enable_ptp_config_ = false;
   std::string depth_precision_str_;
   OB_DEPTH_PRECISION_LEVEL depth_precision_ = OB_PRECISION_0MM8;

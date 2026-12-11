@@ -1562,10 +1562,144 @@ void OBCameraNode::handleChangeStateRequest(
   }
 }
 
+bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
+                                     const stream_index_pair& stream_index,
+                                     sensor_msgs::msg::Image& image_msg,
+                                     sensor_msgs::msg::CameraInfo& camera_info,
+                                     std::string& error) {
+  auto video_frame = frame->as<ob::VideoFrame>();
+  if (!video_frame) {
+    error = "not a video frame";
+    return false;
+  }
+  int width = static_cast<int>(video_frame->getWidth());
+  int height = static_cast<int>(video_frame->getHeight());
+
+  // Convert pixel data; color is buffered compressed and decoded here on demand
+  cv::Mat image;
+  if (stream_index == DEPTH) {
+    if (frame->getFormat() != OB_FORMAT_Y16) {
+      error = "unsupported depth format " + std::to_string(static_cast<int>(frame->getFormat()));
+      return false;
+    }
+    image = cv::Mat(height, width, CV_16UC1, video_frame->getData());
+  } else if (stream_index == COLOR) {
+    if (frame->getFormat() == OB_FORMAT_MJPG) {
+      cv::Mat compressed(1, static_cast<int>(video_frame->getDataSize()), CV_8UC1,
+                         video_frame->getData());
+      cv::Mat bgr = cv::imdecode(compressed, cv::IMREAD_COLOR);
+      if (bgr.empty() || bgr.cols != width || bgr.rows != height) {
+        error = "MJPEG decode failed";
+        return false;
+      }
+      cv::cvtColor(bgr, image, cv::COLOR_BGR2RGB);
+    } else if (frame->getFormat() == OB_FORMAT_RGB) {
+      image = cv::Mat(height, width, CV_8UC3, video_frame->getData());
+    } else {
+      error = "unsupported color format " + std::to_string(static_cast<int>(frame->getFormat()));
+      return false;
+    }
+  } else {
+    error = "unsupported stream";
+    return false;
+  }
+
+  auto timestamp = fromUsToROSTime(getFrameTimestampUs(frame));
+  std::string frame_id = (stream_index == DEPTH && depth_registration_)
+                             ? depth_aligned_frame_id_[DEPTH]
+                             : optical_frame_id_[stream_index];
+
+  cv_bridge::CvImage(std_msgs::msg::Header(), encoding_[stream_index], image)
+      .toImageMsg(image_msg);
+  image_msg.header.stamp = timestamp;
+  image_msg.header.frame_id = frame_id;
+  image_msg.is_bigendian = false;
+  image_msg.step = width * unit_step_size_[stream_index];
+
+  // Camera info follows the same conventions as the streaming publish path
+  if (color_info_manager_ && color_info_manager_->isCalibrated() && stream_index == COLOR) {
+    camera_info = color_info_manager_->getCameraInfo();
+  } else if (ir_info_manager_ && ir_info_manager_->isCalibrated() && stream_index == DEPTH) {
+    camera_info = ir_info_manager_->getCameraInfo();
+  } else {
+    auto stream_profile = frame->getStreamProfile();
+    if (!stream_profile) {
+      error = "no stream profile";
+      return false;
+    }
+    auto video_stream_profile = stream_profile->as<ob::VideoStreamProfile>();
+    if (!video_stream_profile) {
+      error = "no video stream profile";
+      return false;
+    }
+    auto intrinsic = video_stream_profile->getIntrinsic();
+    auto distortion = video_stream_profile->getDistortion();
+    if (pid_ == DABAI_MAX_PID && pipeline_) {
+      auto camera_params = pipeline_->getCameraParam();
+      intrinsic = camera_params.rgbIntrinsic;
+      distortion = camera_params.rgbDistortion;
+    }
+    camera_info = convertToCameraInfo(intrinsic, distortion, width);
+  }
+  camera_info.header.stamp = timestamp;
+  camera_info.header.frame_id = frame_id;
+  camera_info.width = width;
+  camera_info.height = height;
+  return true;
+}
+
+void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response) {
+  std::shared_ptr<ob::FrameSet> frame_set;
+  {
+    std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
+    frame_set = latest_frame_set_;
+  }
+  if (!frame_set) {
+    response->success = false;
+    response->message = "no frames received yet";
+    return;
+  }
+  bool has_color = false;
+  bool has_depth = false;
+  std::string color_status = "ok";
+  std::string depth_status = "ok";
+  try {
+    auto color_frame = frame_set->getFrame(OB_FRAME_COLOR);
+    if (color_frame) {
+      has_color = makeSnapshotImage(color_frame, COLOR, response->rgb_image,
+                                    response->rgb_camera_info, color_status);
+    } else {
+      color_status = "not in frameset";
+    }
+    auto depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
+    if (depth_frame) {
+      has_depth = makeSnapshotImage(depth_frame, DEPTH, response->depth_image,
+                                    response->depth_camera_info, depth_status);
+    } else {
+      depth_status = "not in frameset";
+    }
+  } catch (const ob::Error& e) {
+    response->success = false;
+    response->message = e.getMessage();
+    return;
+  } catch (const std::exception& e) {
+    response->success = false;
+    response->message = e.what();
+    return;
+  }
+  response->success = has_color || has_depth;
+  response->message = "color: " + color_status + ", depth: " + depth_status;
+}
+
 void OBCameraNode::sendSoftwareTriggerCallback(
     const std::shared_ptr<CameraTrigger::Request>& request,
     std::shared_ptr<CameraTrigger::Response>& response) {
   (void)request;
+  if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
+    // Streaming mode: serve the latest buffered frameset instead of triggering
+    sendLatestFrames(response);
+    return;
+  }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
     service_capture_started_ = true;
     try {

@@ -406,6 +406,12 @@ class OBCameraNode {
   void resetCaptureServiceVariables();
   void sendSoftwareTriggerCallback(const std::shared_ptr<CameraTrigger::Request>& request,
                                    std::shared_ptr<CameraTrigger::Response>& response);
+  // Snapshot path: serve the latest buffered frameset (streaming mode)
+  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response);
+  bool makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
+                         const stream_index_pair& stream_index,
+                         sensor_msgs::msg::Image& image_msg,
+                         sensor_msgs::msg::CameraInfo& camera_info, std::string& error);
 
   bool toggleSensor(const stream_index_pair& stream_index, bool enabled, std::string& msg);
 

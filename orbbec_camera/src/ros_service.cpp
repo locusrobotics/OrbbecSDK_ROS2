@@ -1648,6 +1648,27 @@ bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
   return true;
 }
 
+void OBCameraNode::fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Response>& response,
+                                             const sensor_msgs::msg::Image* color_image,
+                                             const sensor_msgs::msg::CameraInfo* color_camera_info,
+                                             const sensor_msgs::msg::Image* depth_image,
+                                             const sensor_msgs::msg::CameraInfo* depth_camera_info,
+                                             bool require_both, const std::string& color_status,
+                                             const std::string& depth_status) {
+  const bool has_color = color_image != nullptr && color_camera_info != nullptr;
+  const bool has_depth = depth_image != nullptr && depth_camera_info != nullptr;
+  if (has_color) {
+    response->rgb_image = *color_image;
+    response->rgb_camera_info = *color_camera_info;
+  }
+  if (has_depth) {
+    response->depth_image = *depth_image;
+    response->depth_camera_info = *depth_camera_info;
+  }
+  response->success = require_both ? (has_color && has_depth) : (has_color || has_depth);
+  response->message = "color: " + color_status + ", depth: " + depth_status;
+}
+
 void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response) {
   std::shared_ptr<ob::FrameSet> frame_set;
   {
@@ -1659,6 +1680,10 @@ void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& re
     response->message = "no frames received yet";
     return;
   }
+  sensor_msgs::msg::Image color_image;
+  sensor_msgs::msg::Image depth_image;
+  sensor_msgs::msg::CameraInfo color_camera_info;
+  sensor_msgs::msg::CameraInfo depth_camera_info;
   bool has_color = false;
   bool has_depth = false;
   std::string color_status = "ok";
@@ -1666,15 +1691,15 @@ void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& re
   try {
     auto color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     if (color_frame) {
-      has_color = makeSnapshotImage(color_frame, COLOR, response->rgb_image,
-                                    response->rgb_camera_info, color_status);
+      has_color =
+          makeSnapshotImage(color_frame, COLOR, color_image, color_camera_info, color_status);
     } else {
       color_status = "not in frameset";
     }
     auto depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
     if (depth_frame) {
-      has_depth = makeSnapshotImage(depth_frame, DEPTH, response->depth_image,
-                                    response->depth_camera_info, depth_status);
+      has_depth =
+          makeSnapshotImage(depth_frame, DEPTH, depth_image, depth_camera_info, depth_status);
     } else {
       depth_status = "not in frameset";
     }
@@ -1687,8 +1712,11 @@ void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& re
     response->message = e.what();
     return;
   }
-  response->success = has_color || has_depth;
-  response->message = "color: " + color_status + ", depth: " + depth_status;
+  fillCameraTriggerResponse(response, has_color ? &color_image : nullptr,
+                            has_color ? &color_camera_info : nullptr,
+                            has_depth ? &depth_image : nullptr,
+                            has_depth ? &depth_camera_info : nullptr, false, color_status,
+                            depth_status);
 }
 
 void OBCameraNode::sendSoftwareTriggerCallback(
@@ -1718,20 +1746,22 @@ void OBCameraNode::sendSoftwareTriggerCallback(
                                                << (color_image_ == nullptr) << " "
                                                << (depth_image_ == nullptr));
 
-      if (number_of_rgb_frames_captured_ >= frames_per_trigger_ &&
-          number_of_depth_frames_captured_ >= frames_per_trigger_ && color_image_ && depth_image_) {
-        response->success = true;
-        response->rgb_image = *(color_image_);
-        response->depth_image = *(depth_image_);
-        response->rgb_camera_info = color_image_camera_info_;
-        response->depth_camera_info = depth_image_camera_info_;
+      const bool has_color =
+          number_of_rgb_frames_captured_ >= frames_per_trigger_ && color_image_ != nullptr;
+      const bool has_depth =
+          number_of_depth_frames_captured_ >= frames_per_trigger_ && depth_image_ != nullptr;
+      fillCameraTriggerResponse(response, has_color ? color_image_.get() : nullptr,
+                                has_color ? &color_image_camera_info_ : nullptr,
+                                has_depth ? depth_image_.get() : nullptr,
+                                has_depth ? &depth_image_camera_info_ : nullptr, true,
+                                has_color ? "ok" : "not captured",
+                                has_depth ? "ok" : "not captured");
+      if (response->success) {
         // reset failure count on success
         if (trigger_failure_monitor_) {
           trigger_failure_monitor_->recordSuccess();
         }
       } else {
-        response->success = false;
-        response->message = "Failed to capture images";
         if (trigger_failure_monitor_) {
           trigger_failure_monitor_->recordFailure();
         }

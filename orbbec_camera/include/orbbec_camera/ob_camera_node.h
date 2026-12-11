@@ -412,6 +412,15 @@ class OBCameraNode {
                          const stream_index_pair& stream_index,
                          sensor_msgs::msg::Image& image_msg,
                          sensor_msgs::msg::CameraInfo& camera_info, std::string& error);
+  // Shared response assembly for both trigger and snapshot paths; null pointers
+  // mark a stream as unavailable
+  void fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Response>& response,
+                                 const sensor_msgs::msg::Image* color_image,
+                                 const sensor_msgs::msg::CameraInfo* color_camera_info,
+                                 const sensor_msgs::msg::Image* depth_image,
+                                 const sensor_msgs::msg::CameraInfo* depth_camera_info,
+                                 bool require_both, const std::string& color_status,
+                                 const std::string& depth_status);
 
   bool toggleSensor(const stream_index_pair& stream_index, bool enabled, std::string& msg);
 

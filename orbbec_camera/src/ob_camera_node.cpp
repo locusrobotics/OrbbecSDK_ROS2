@@ -3977,6 +3977,21 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
       latest_frame_set_ = frame_set;
       latest_frame_set_arrival_steady_us_ = frame_set_arrival_steady_us;
     }
+    if (service_trigger_enabled_) {
+      std::lock_guard<std::mutex> lock(service_capture_lock_);
+      if (trigger_capture_active_ &&
+          frame_set_arrival_steady_us > service_capture_start_steady_us_) {
+        if (final_color_frame) {
+          ++number_of_rgb_frames_captured_;
+        }
+        if (final_depth_frame) {
+          ++number_of_depth_frames_captured_;
+        }
+        if (final_color_frame || final_depth_frame) {
+          service_capture_cv_.notify_all();
+        }
+      }
+    }
     if (frame_timestamp_csv_logger_ && frame_timestamp_csv_logger_->enabled()) {
       const bool track_color = enable_stream_[COLOR] && static_cast<bool>(final_color_frame);
       const bool track_depth = enable_stream_[DEPTH] && static_cast<bool>(final_depth_frame);
@@ -4266,7 +4281,7 @@ bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &fr
     has_subscriber = true;
   }
 
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     return false;
   }
 
@@ -4337,7 +4352,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   has_subscriber =
       has_subscriber || (metadata_publishers_.count(stream_index) &&
                          metadata_publishers_[stream_index]->get_subscription_count() > 0);
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     return;
   }
   std::shared_ptr<ob::VideoFrame> video_frame;
@@ -4452,7 +4467,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   }
   if (frame->getType() == OB_FRAME_COLOR && frame->format() != OB_FORMAT_Y8 &&
       frame->format() != OB_FORMAT_Y16 && frame->format() != OB_FORMAT_BGRA &&
-      frame->format() != OB_FORMAT_RGBA && (has_subscriber || service_capture_started_)) {
+      frame->format() != OB_FORMAT_RGBA && has_subscriber) {
     memcpy(image.data, rgb_buffer_, video_frame->getWidth() * video_frame->getHeight() * 3);
   } else if (frame->getType() == OB_FRAME_COLOR_LEFT && frame->format() != OB_FORMAT_Y8 &&
              frame->format() != OB_FORMAT_Y16 && frame->format() != OB_FORMAT_BGRA &&
@@ -4507,21 +4522,6 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     fps_delay_status_color_->tick(frame_timestamp);
   } else if (stream_index == DEPTH) {
     fps_delay_status_depth_->tick(frame_timestamp);
-  }
-  // Capture for the trigger service before publishing: the publisher consumes
-  // the message, so a raw-image subscriber would otherwise steal the frame
-  if (service_trigger_enabled_ and service_capture_started_) {
-    std::unique_lock<std::mutex> lock(service_capture_lock_);
-    if (stream_index == COLOR && image_msg) {
-      number_of_rgb_frames_captured_++;
-      color_image_ = std::make_unique<sensor_msgs::msg::Image>(*image_msg);
-      color_image_camera_info_ = camera_info;
-    } else if (stream_index == DEPTH && image_msg) {
-      number_of_depth_frames_captured_++;
-      depth_image_ = std::make_unique<sensor_msgs::msg::Image>(*image_msg);
-      depth_image_camera_info_ = camera_info;
-    }
-    service_capture_cv_.notify_all();
   }
   if (has_raw_image_subscriber) {
     if (frame_timestamp_csv_logger_ && frame_timestamp_csv_logger_->enabled() &&

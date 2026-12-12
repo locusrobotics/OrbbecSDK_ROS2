@@ -1584,21 +1584,19 @@ bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
     }
     image = cv::Mat(height, width, CV_16UC1, video_frame->getData());
   } else if (stream_index == COLOR) {
-    if (frame->getFormat() == OB_FORMAT_MJPG) {
-      cv::Mat compressed(1, static_cast<int>(video_frame->getDataSize()), CV_8UC1,
-                         video_frame->getData());
-      cv::Mat bgr = cv::imdecode(compressed, cv::IMREAD_COLOR);
-      if (bgr.empty() || bgr.cols != width || bgr.rows != height) {
-        error = "MJPEG decode failed";
-        return false;
-      }
-      cv::cvtColor(bgr, image, cv::COLOR_BGR2RGB);
-    } else if (frame->getFormat() == OB_FORMAT_RGB) {
-      image = cv::Mat(height, width, CV_8UC3, video_frame->getData());
-    } else {
+    if (frame->getFormat() != OB_FORMAT_MJPG && frame->getFormat() != OB_FORMAT_RGB) {
       error = "unsupported color format " + std::to_string(static_cast<int>(frame->getFormat()));
       return false;
     }
+    // Service-owned decode state; shares only code with the streaming path.
+    // Hardware decoder deliberately not used here (revisit later).
+    snapshot_rgb_buffer_.resize(static_cast<size_t>(width) * height * 4);
+    if (!decodeColorFrameToRGB(frame, snapshot_rgb_buffer_.data(), nullptr,
+                               snapshot_format_convert_filter_, width, height)) {
+      error = "color decode failed";
+      return false;
+    }
+    image = cv::Mat(height, width, CV_8UC3, snapshot_rgb_buffer_.data());
   } else {
     error = "unsupported stream";
     return false;

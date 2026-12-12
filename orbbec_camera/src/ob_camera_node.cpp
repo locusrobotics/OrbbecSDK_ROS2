@@ -4138,7 +4138,7 @@ void OBCameraNode::onNewRightColorFrameCallback() {
 }
 
 std::shared_ptr<ob::Frame> OBCameraNode::softwareDecodeColorFrame(
-    const std::shared_ptr<ob::Frame> &frame, const stream_index_pair &stream_index) {
+    const std::shared_ptr<ob::Frame> &frame, ob::FormatConvertFilter &filter) {
   if (frame == nullptr) {
     return nullptr;
   }
@@ -4152,21 +4152,14 @@ std::shared_ptr<ob::Frame> OBCameraNode::softwareDecodeColorFrame(
     return frame;
   }
 
-  ob::FormatConvertFilter *filter = &format_convert_filter_;
-  if (stream_index == COLOR_LEFT) {
-    filter = &format_convert_filter_left_;
-  } else if (stream_index == COLOR_RIGHT) {
-    filter = &format_convert_filter_right_;
-  }
-
-  if (!setupFormatConvertType(frame->getFormat(), *filter)) {
+  if (!setupFormatConvertType(frame->getFormat(), filter)) {
     RCLCPP_ERROR(logger_, "Unsupported color format: %d", frame->getFormat());
     return nullptr;
   }
 
   std::shared_ptr<ob::Frame> color_frame;
   try {
-    color_frame = filter->process(frame);
+    color_frame = filter.process(frame);
   } catch (const ob::Error &e) {
     RCLCPP_ERROR_STREAM(logger_,
                         "Format convert failed: " << orbbec_camera::formatObErrorWithStatus(e));
@@ -4184,6 +4177,45 @@ std::shared_ptr<ob::Frame> OBCameraNode::softwareDecodeColorFrame(
     return nullptr;
   }
   return color_frame;
+}
+
+bool OBCameraNode::decodeColorFrameToRGB(const std::shared_ptr<ob::Frame> &frame, uint8_t *buffer,
+                                         const std::shared_ptr<JPEGDecoder> &hw_decoder,
+                                         ob::FormatConvertFilter &sw_filter, int expected_width,
+                                         int expected_height) {
+  if (frame == nullptr || !buffer) {
+    return false;
+  }
+  bool is_decoded = false;
+#if defined(USE_RK_HW_DECODER) || defined(USE_NV_HW_DECODER)
+  if (frame->getFormat() == OB_FORMAT_MJPG && hw_decoder) {
+    auto video_frame = frame->as<ob::ColorFrame>();
+    bool ret = false;
+    if (video_frame && static_cast<int>(video_frame->getWidth()) == expected_width &&
+        static_cast<int>(video_frame->getHeight()) == expected_height) {
+      ret = hw_decoder->decode(video_frame, buffer);
+    }
+    if (!ret) {
+      RCLCPP_ERROR_STREAM(logger_, "Decode frame failed");
+      is_decoded = false;
+    } else {
+      is_decoded = true;
+    }
+  }
+#else
+  (void)hw_decoder;
+  (void)expected_width;
+  (void)expected_height;
+#endif
+  if (!is_decoded) {
+    auto video_frame = softwareDecodeColorFrame(frame, sw_filter);
+    if (!video_frame) {
+      RCLCPP_ERROR_STREAM(logger_, "Failed to convert frame to video frame");
+      return false;
+    }
+    memcpy(buffer, video_frame->getData(), video_frame->getDataSize());
+  }
+  return true;
 }
 
 bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &frame,
@@ -4239,51 +4271,19 @@ bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &fr
   }
 
   std::shared_ptr<JPEGDecoder> decoder;
+  ob::FormatConvertFilter *filter = &format_convert_filter_;
   if (stream_index == COLOR_LEFT) {
     decoder = jpeg_decoder_left_;
+    filter = &format_convert_filter_left_;
   } else if (stream_index == COLOR_RIGHT) {
     decoder = jpeg_decoder_right_;
+    filter = &format_convert_filter_right_;
   } else {
     decoder = jpeg_decoder_;
   }
-  bool is_decoded = false;
-  if (!frame) {
-    return false;
-  }
-
-#if defined(USE_RK_HW_DECODER) || defined(USE_NV_HW_DECODER)
-  if (frame && frame->getFormat() != OB_FORMAT_RGB888) {
-    if (frame->getFormat() == OB_FORMAT_MJPG && decoder) {
-      CHECK_NOTNULL(decoder.get());
-      CHECK_NOTNULL(buffer);
-      auto video_frame = frame->as<ob::ColorFrame>();
-      bool ret = false;
-      if (video_frame && width_.count(stream_index) && height_.count(stream_index) &&
-          static_cast<int>(video_frame->getWidth()) == width_[stream_index] &&
-          static_cast<int>(video_frame->getHeight()) == height_[stream_index]) {
-        ret = decoder->decode(video_frame, buffer);
-      }
-      if (!ret) {
-        RCLCPP_ERROR_STREAM(logger_, "Decode frame failed");
-        is_decoded = false;
-
-      } else {
-        is_decoded = true;
-      }
-    }
-  }
-#endif
-  if (!is_decoded) {
-    auto video_frame = softwareDecodeColorFrame(frame, stream_index);
-    if (!video_frame) {
-      RCLCPP_ERROR_STREAM(logger_, "Failed to convert frame to video frame");
-      return false;
-    }
-    CHECK_NOTNULL(buffer);
-    memcpy(buffer, video_frame->getData(), video_frame->getDataSize());
-    return true;
-  }
-  return true;
+  const int expected_width = width_.count(stream_index) ? width_[stream_index] : -1;
+  const int expected_height = height_.count(stream_index) ? height_[stream_index] : -1;
+  return decodeColorFrameToRGB(frame, buffer, decoder, *filter, expected_width, expected_height);
 }
 
 std::shared_ptr<ob::Frame> OBCameraNode::decodeIRMJPGFrame(

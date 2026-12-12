@@ -492,7 +492,15 @@ class OBCameraNode {
   void onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set);
 
   std::shared_ptr<ob::Frame> softwareDecodeColorFrame(const std::shared_ptr<ob::Frame>& frame,
-                                                      const stream_index_pair& stream_index);
+                                                      ob::FormatConvertFilter& filter);
+
+  // Decode policy shared by the streaming and snapshot paths: hardware decode when a
+  // decoder is supplied and dimensions match, software conversion otherwise. All
+  // mutable state (decoder, filter, output buffer) is owned by the caller.
+  bool decodeColorFrameToRGB(const std::shared_ptr<ob::Frame>& frame, uint8_t* buffer,
+                             const std::shared_ptr<JPEGDecoder>& hw_decoder,
+                             ob::FormatConvertFilter& sw_filter, int expected_width,
+                             int expected_height);
 
   bool decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame>& frame, uint8_t* buffer);
 
@@ -806,6 +814,10 @@ class OBCameraNode {
   std::mutex latest_frame_set_lock_;
   std::shared_ptr<ob::FrameSet> latest_frame_set_;
   int64_t latest_frame_set_arrival_steady_us_ = 0;
+  // Decode state owned by the snapshot service path; shares code with the
+  // streaming path but no mutable objects
+  ob::FormatConvertFilter snapshot_format_convert_filter_;
+  std::vector<uint8_t> snapshot_rgb_buffer_;
   bool enable_ptp_config_ = false;
   std::string depth_precision_str_;
   OB_DEPTH_PRECISION_LEVEL depth_precision_ = OB_PRECISION_0MM8;

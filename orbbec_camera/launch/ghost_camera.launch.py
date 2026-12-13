@@ -26,6 +26,7 @@ sdk_log_level = "warn"
 
 def launch_side_cameras(context: LaunchContext):
     robot_namespace = LaunchConfiguration("robot_namespace").perform(context)
+    frame_max_age_ms = LaunchConfiguration("frame_max_age_ms").perform(context)
 
     pick_camera_mode = LaunchConfiguration("pick_camera_mode").perform(context)
     if pick_camera_mode.strip() == "stream":
@@ -57,6 +58,7 @@ def launch_side_cameras(context: LaunchContext):
             "enable_color_auto_exposure_priority": "true",
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
+            "frame_max_age_ms": frame_max_age_ms,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -92,6 +94,7 @@ def launch_side_cameras(context: LaunchContext):
             "enable_color_auto_exposure_priority": "true",
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
+            "frame_max_age_ms": frame_max_age_ms,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -127,6 +130,7 @@ def launch_side_cameras(context: LaunchContext):
             "enable_color_auto_exposure_priority": "true",
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
+            "frame_max_age_ms": frame_max_age_ms,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -162,6 +166,7 @@ def launch_side_cameras(context: LaunchContext):
             "enable_color_auto_exposure_priority": "true",
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
+            "frame_max_age_ms": frame_max_age_ms,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -199,9 +204,16 @@ def generate_launch_description():
         default_value=ROBOT_NAMESPACE,
     )
 
+    frame_max_age_ms = DeclareLaunchArgument(
+        "frame_max_age_ms",
+        default_value="1000",
+        description="Maximum age of a streaming snapshot in milliseconds; non-positive disables the check",
+    )
+
     ld = LaunchDescription([
         pick_camera_mode,
         robot_namespace,
+        frame_max_age_ms,
         OpaqueFunction(function=launch_side_cameras)
     ])
 

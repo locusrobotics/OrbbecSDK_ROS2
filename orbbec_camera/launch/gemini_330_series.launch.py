@@ -213,6 +213,7 @@ def generate_launch_description():
         DeclareLaunchArgument('service_trigger_enabled', default_value='false'),
         DeclareLaunchArgument('frames_per_trigger', default_value='2'),
         DeclareLaunchArgument('software_trigger_period', default_value='33'),  # ms
+        DeclareLaunchArgument('frame_max_age_ms', default_value='1000'),
         DeclareLaunchArgument('enable_ptp_config', default_value='false'),  # Only for Gemini 335Le
         DeclareLaunchArgument('enable_frame_sync', default_value='true'),
         DeclareLaunchArgument('ordered_pc', default_value='false'),

@@ -407,7 +407,8 @@ class OBCameraNode {
   void sendSoftwareTriggerCallback(const std::shared_ptr<CameraTrigger::Request>& request,
                                    std::shared_ptr<CameraTrigger::Response>& response);
   // Snapshot path: serve the latest buffered frameset (streaming mode)
-  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response, bool require_both);
+  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response, bool require_both,
+                        bool enforce_max_age);
   bool makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
                          const stream_index_pair& stream_index,
                          sensor_msgs::msg::Image& image_msg,
@@ -811,6 +812,7 @@ class OBCameraNode {
   std::mutex latest_frame_set_lock_;
   std::shared_ptr<ob::FrameSet> latest_frame_set_;
   int64_t latest_frame_set_arrival_steady_us_ = 0;
+  int frame_max_age_ms_ = 1000;
   // Decode state owned by the snapshot service path; shares code with the
   // streaming path but no mutable objects
   ob::FormatConvertFilter snapshot_format_convert_filter_;

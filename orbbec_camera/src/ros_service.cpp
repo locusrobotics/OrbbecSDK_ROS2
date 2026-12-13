@@ -2261,16 +2261,32 @@ void OBCameraNode::fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Resp
 }
 
 void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response,
-                                    bool require_both) {
+                                    bool require_both, bool enforce_max_age) {
   std::shared_ptr<ob::FrameSet> frame_set;
+  int64_t frame_set_arrival_steady_us = 0;
   {
     std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
     frame_set = latest_frame_set_;
+    frame_set_arrival_steady_us = latest_frame_set_arrival_steady_us_;
   }
   if (!frame_set) {
     response->success = false;
     response->message = "no frames received yet";
     return;
+  }
+  if (enforce_max_age) {
+    const auto now_steady_us =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    const auto age_us = now_steady_us - frame_set_arrival_steady_us;
+    const auto max_age_us = static_cast<int64_t>(frame_max_age_ms_) * 1000;
+    if (age_us > max_age_us) {
+      response->success = false;
+      response->message = "latest frameset is stale (age " + std::to_string(age_us) +
+                          " us exceeds maximum " + std::to_string(frame_max_age_ms_) + " ms)";
+      return;
+    }
   }
   sensor_msgs::msg::Image color_image;
   sensor_msgs::msg::Image depth_image;
@@ -2317,7 +2333,7 @@ void OBCameraNode::sendSoftwareTriggerCallback(
   (void)request;
   if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
     // Streaming mode: serve the latest buffered frameset instead of triggering
-    sendLatestFrames(response, false);
+    sendLatestFrames(response, false, frame_max_age_ms_ > 0);
     return;
   }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
@@ -2347,7 +2363,7 @@ void OBCameraNode::sendSoftwareTriggerCallback(
       lock.unlock();
 
       if (frames_captured) {
-        sendLatestFrames(response, true);
+        sendLatestFrames(response, true, false);
       } else {
         response->success = false;
         response->message = "Timed out waiting for triggered frames";

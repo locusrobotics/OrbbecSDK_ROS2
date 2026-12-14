@@ -27,6 +27,7 @@ sdk_log_level = "warn"
 def launch_side_cameras(context: LaunchContext):
     robot_namespace = LaunchConfiguration("robot_namespace").perform(context)
     frame_max_age_ms = LaunchConfiguration("frame_max_age_ms").perform(context)
+    trigger_require_both_images = LaunchConfiguration("trigger_require_both_images").perform(context)
 
     pick_camera_mode = LaunchConfiguration("pick_camera_mode").perform(context)
     if pick_camera_mode.strip() == "stream":
@@ -59,6 +60,7 @@ def launch_side_cameras(context: LaunchContext):
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
             "frame_max_age_ms": frame_max_age_ms,
+            "trigger_require_both_images": trigger_require_both_images,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -95,6 +97,7 @@ def launch_side_cameras(context: LaunchContext):
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
             "frame_max_age_ms": frame_max_age_ms,
+            "trigger_require_both_images": trigger_require_both_images,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -131,6 +134,7 @@ def launch_side_cameras(context: LaunchContext):
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
             "frame_max_age_ms": frame_max_age_ms,
+            "trigger_require_both_images": trigger_require_both_images,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -167,6 +171,7 @@ def launch_side_cameras(context: LaunchContext):
             "service_trigger_enabled": service_trigger_enabled,
             "frames_per_trigger": "2",
             "frame_max_age_ms": frame_max_age_ms,
+            "trigger_require_both_images": trigger_require_both_images,
             "enable_point_cloud": "false",
             "publish_tf": "false",
             "color_width": "848",
@@ -209,11 +214,17 @@ def generate_launch_description():
         default_value="1000",
         description="Maximum age of a streaming snapshot in milliseconds; non-positive disables the check",
     )
+    trigger_require_both_images = DeclareLaunchArgument(
+        "trigger_require_both_images",
+        default_value="true",
+        description="Require both color and depth images for a successful camera-trigger service response",
+    )
 
     ld = LaunchDescription([
         pick_camera_mode,
         robot_namespace,
         frame_max_age_ms,
+        trigger_require_both_images,
         OpaqueFunction(function=launch_side_cameras)
     ])
 

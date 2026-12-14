@@ -4577,6 +4577,7 @@ void OBCameraNode::getParameters() {
   setAndGetNodeParameter<bool>(software_trigger_enabled_, "software_trigger_enabled", false);
   setAndGetNodeParameter<bool>(service_trigger_enabled_, "service_trigger_enabled", false);
   setAndGetNodeParameter<int>(frame_max_age_ms_, "frame_max_age_ms", 1000);
+  setAndGetNodeParameter<bool>(trigger_require_both_images_, "trigger_require_both_images", true);
   setAndGetNodeParameter<bool>(enable_ptp_config_, "enable_ptp_config", false);
   setAndGetNodeParameter<std::string>(cloud_frame_id_, "cloud_frame_id", "");
   if (enable_colored_point_cloud_ || enable_d2c_viewer_) {

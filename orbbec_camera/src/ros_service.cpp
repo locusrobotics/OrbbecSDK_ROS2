@@ -2093,10 +2093,12 @@ void OBCameraNode::setSYNCHostimeCallback(
   }
 }
 
-void OBCameraNode::resetCaptureServiceVariables() {
-  service_capture_started_ = false;
+void OBCameraNode::resetTriggerCaptureState() {
+  std::lock_guard<std::mutex> lock(service_capture_lock_);
+  trigger_capture_active_ = false;
   number_of_rgb_frames_captured_ = 0;
   number_of_depth_frames_captured_ = 0;
+  service_capture_start_steady_us_ = 0;
 }
 
 void OBCameraNode::handleGetStateRequest(
@@ -2258,7 +2260,8 @@ void OBCameraNode::fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Resp
   response->message = "color: " + color_status + ", depth: " + depth_status;
 }
 
-void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response) {
+void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response,
+                                    bool require_both) {
   std::shared_ptr<ob::FrameSet> frame_set;
   {
     std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
@@ -2304,7 +2307,7 @@ void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& re
   fillCameraTriggerResponse(response, has_color ? &color_image : nullptr,
                             has_color ? &color_camera_info : nullptr,
                             has_depth ? &depth_image : nullptr,
-                            has_depth ? &depth_camera_info : nullptr, false, color_status,
+                            has_depth ? &depth_camera_info : nullptr, require_both, color_status,
                             depth_status);
 }
 
@@ -2314,44 +2317,45 @@ void OBCameraNode::sendSoftwareTriggerCallback(
   (void)request;
   if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
     // Streaming mode: serve the latest buffered frameset instead of triggering
-    sendLatestFrames(response);
+    sendLatestFrames(response, false);
     return;
   }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
-    service_capture_started_ = true;
+    {
+      std::lock_guard<std::mutex> lock(service_capture_lock_);
+      number_of_rgb_frames_captured_ = 0;
+      number_of_depth_frames_captured_ = 0;
+      service_capture_start_steady_us_ =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+      trigger_capture_active_ = true;
+    }
     try {
       RCLCPP_DEBUG_STREAM(logger_, "Triggering");
       device_->triggerCapture();
 
       RCLCPP_DEBUG_STREAM(logger_, "Capturing images");
       std::unique_lock<std::mutex> lock(service_capture_lock_);
-      service_capture_cv_.wait_until(
-          lock, std::chrono::system_clock::now() + std::chrono::seconds(1), [this]() {
+      const bool frames_captured = service_capture_cv_.wait_for(
+          lock, std::chrono::seconds(1), [this]() {
             return (number_of_rgb_frames_captured_ >= frames_per_trigger_ &&
                     number_of_depth_frames_captured_ >= frames_per_trigger_);
           });
       RCLCPP_DEBUG_STREAM(logger_, "Captured " << number_of_rgb_frames_captured_ << " "
-                                               << number_of_depth_frames_captured_ << " "
-                                               << (color_image_ == nullptr) << " "
-                                               << (depth_image_ == nullptr));
+                                               << number_of_depth_frames_captured_);
+      lock.unlock();
 
-      const bool has_color =
-          number_of_rgb_frames_captured_ >= frames_per_trigger_ && color_image_ != nullptr;
-      const bool has_depth =
-          number_of_depth_frames_captured_ >= frames_per_trigger_ && depth_image_ != nullptr;
-      fillCameraTriggerResponse(response, has_color ? color_image_.get() : nullptr,
-                                has_color ? &color_image_camera_info_ : nullptr,
-                                has_depth ? depth_image_.get() : nullptr,
-                                has_depth ? &depth_image_camera_info_ : nullptr, true,
-                                has_color ? "ok" : "not captured",
-                                has_depth ? "ok" : "not captured");
-      if (response->success) {
-        // reset failure count on success
-        if (trigger_failure_monitor_) {
-          trigger_failure_monitor_->recordSuccess();
-        }
+      if (frames_captured) {
+        sendLatestFrames(response, true);
       } else {
-        if (trigger_failure_monitor_) {
+        response->success = false;
+        response->message = "Timed out waiting for triggered frames";
+      }
+      if (trigger_failure_monitor_) {
+        if (response->success) {
+          trigger_failure_monitor_->recordSuccess();
+        } else {
           trigger_failure_monitor_->recordFailure();
         }
       }
@@ -2374,9 +2378,11 @@ void OBCameraNode::sendSoftwareTriggerCallback(
         trigger_failure_monitor_->recordFailure();
       }
     }
-    resetCaptureServiceVariables();
+    resetTriggerCaptureState();
   } else {
     RCLCPP_INFO_STREAM(logger_, "Service not enabled");
+    response->success = false;
+    response->message = "Service not enabled";
   }
 }
 

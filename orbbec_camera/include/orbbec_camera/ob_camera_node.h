@@ -512,11 +512,11 @@ class OBCameraNode {
                                      std::shared_ptr<SetInt32::Response>& response);
   void setSYNCHostimeCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request>& request,
                               std::shared_ptr<std_srvs::srv::SetBool::Response>& response);
-  void resetCaptureServiceVariables();
+  void resetTriggerCaptureState();
   void sendSoftwareTriggerCallback(const std::shared_ptr<CameraTrigger::Request>& request,
                                    std::shared_ptr<CameraTrigger::Response>& response);
   // Snapshot path: serve the latest buffered frameset (streaming mode)
-  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response);
+  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response, bool require_both);
   bool makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
                          const stream_index_pair& stream_index,
                          sensor_msgs::msg::Image& image_msg,
@@ -827,15 +827,12 @@ class OBCameraNode {
   rclcpp::Service<SetString>::SharedPtr set_ae_strategy_srv_;
 
 
-  std::atomic_bool service_capture_started_{false};
-  std::atomic_int number_of_rgb_frames_captured_{0};
-  std::atomic_int number_of_depth_frames_captured_{0};
   std::mutex service_capture_lock_;
   std::condition_variable service_capture_cv_;
-  sensor_msgs::msg::CameraInfo color_image_camera_info_;
-  sensor_msgs::msg::CameraInfo depth_image_camera_info_;
-  sensor_msgs::msg::Image::UniquePtr color_image_;
-  sensor_msgs::msg::Image::UniquePtr depth_image_;
+  bool trigger_capture_active_{false};
+  int number_of_rgb_frames_captured_{0};
+  int number_of_depth_frames_captured_{0};
+  int64_t service_capture_start_steady_us_{0};
   sensor_msgs::msg::Image::UniquePtr undistorted_color_images_;
 
   // timeout in ms

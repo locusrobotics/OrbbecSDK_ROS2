@@ -6368,10 +6368,27 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
       color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     }
 
+    auto final_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
+    auto final_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
     {
       std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
       latest_frame_set_ = frame_set;
       latest_frame_set_arrival_steady_us_ = frame_set_arrival_steady_us;
+    }
+    if (service_trigger_enabled_) {
+      std::lock_guard<std::mutex> lock(service_capture_lock_);
+      if (trigger_capture_active_ &&
+          frame_set_arrival_steady_us > service_capture_start_steady_us_) {
+        if (final_color_frame) {
+          ++number_of_rgb_frames_captured_;
+        }
+        if (final_depth_frame) {
+          ++number_of_depth_frames_captured_;
+        }
+        if (final_color_frame || final_depth_frame) {
+          service_capture_cv_.notify_all();
+        }
+      }
     }
 
     // Refresh frame from current frameset before logging to reflect post-filter/alignment output.
@@ -6681,7 +6698,7 @@ bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &fr
     has_subscriber = true;
   }
 
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     return false;
   }
 
@@ -6765,7 +6782,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   has_subscriber =
       has_subscriber || (metadata_publishers_.count(stream_index) &&
                          metadata_publishers_[stream_index]->get_subscription_count() > 0);
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     record_image_publish_skipped();
     return;
   }
@@ -6879,7 +6896,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     }
   }
 
-  if (!has_raw_image_subscriber && !save_images_[stream_index] && !service_capture_started_) {
+  if (!has_raw_image_subscriber && !save_images_[stream_index]) {
     CHECK(camera_info_publishers_.count(stream_index) > 0);
     camera_info_publishers_[stream_index]->publish(camera_info);
     publishMetadata(frame, stream_index, camera_info.header);
@@ -6892,7 +6909,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     image.create(height, width, image_format_[stream_index]);
   }
   if (isColorFrameDecodeRequired(frame) &&
-      (has_raw_image_subscriber || save_images_[stream_index] || service_capture_started_)) {
+      (has_raw_image_subscriber || save_images_[stream_index])) {
     if (frame->getType() == OB_FRAME_COLOR && !is_color_frame_decoded_) {
       RCLCPP_ERROR(logger_, "color frame is not decoded");
       record_image_publish_skipped();
@@ -6921,7 +6938,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   camera_info_publishers_[stream_index]->publish(camera_info);
   publishMetadata(frame, stream_index, camera_info.header);
 
-  if (!has_raw_image_subscriber && !save_images_[stream_index] && !service_capture_started_) {
+  if (!has_raw_image_subscriber && !save_images_[stream_index]) {
     return;
   }
   if (stream_index == DEPTH) {
@@ -6930,7 +6947,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   }
   CHECK(image_publishers_.count(stream_index) > 0);
   sensor_msgs::msg::Image::UniquePtr image_msg;
-  if (has_raw_image_subscriber || save_images_[stream_index] || service_capture_started_) {
+  if (has_raw_image_subscriber || save_images_[stream_index]) {
     image_msg = std::make_unique<sensor_msgs::msg::Image>();
     cv_bridge::CvImage(std_msgs::msg::Header(), encoding_[stream_index], image)
         .toImageMsg(*image_msg);
@@ -6940,21 +6957,6 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     image_msg->step = width * unit_step_size_[stream_index];
     image_msg->header.frame_id = frame_id;
     saveImageToFile(stream_index, image, *image_msg);
-  }
-  // Capture for the trigger service before publishing: the publisher consumes
-  // the message, so a raw-image subscriber would otherwise steal the frame
-  if (service_trigger_enabled_ and service_capture_started_) {
-    std::unique_lock<std::mutex> lock(service_capture_lock_);
-    if (stream_index == COLOR && image_msg) {
-      number_of_rgb_frames_captured_++;
-      color_image_ = std::make_unique<sensor_msgs::msg::Image>(*image_msg);
-      color_image_camera_info_ = camera_info;
-    } else if (stream_index == DEPTH && image_msg) {
-      number_of_depth_frames_captured_++;
-      depth_image_ = std::make_unique<sensor_msgs::msg::Image>(*image_msg);
-      depth_image_camera_info_ = camera_info;
-    }
-    service_capture_cv_.notify_all();
   }
   if (has_raw_image_subscriber) {
     if (frame_timestamp_csv_logger_ && frame_timestamp_csv_logger_->enabled() &&

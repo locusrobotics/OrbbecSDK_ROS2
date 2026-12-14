@@ -952,6 +952,7 @@ class OBCameraNode {
   std::shared_ptr<ob::FrameSet> latest_frame_set_;
   int64_t latest_frame_set_arrival_steady_us_ = 0;
   int frame_max_age_ms_ = 1000;
+  bool trigger_require_both_images_ = true;
   // Decode state owned by the snapshot service path; shares code with the
   // streaming path but no mutable objects
   ob::FormatConvertFilter snapshot_format_convert_filter_;

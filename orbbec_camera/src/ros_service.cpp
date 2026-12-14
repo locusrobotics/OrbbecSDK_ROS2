@@ -2333,7 +2333,7 @@ void OBCameraNode::sendSoftwareTriggerCallback(
   (void)request;
   if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
     // Streaming mode: serve the latest buffered frameset instead of triggering
-    sendLatestFrames(response, false, frame_max_age_ms_ > 0);
+    sendLatestFrames(response, trigger_require_both_images_, frame_max_age_ms_ > 0);
     return;
   }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
@@ -2355,15 +2355,17 @@ void OBCameraNode::sendSoftwareTriggerCallback(
       std::unique_lock<std::mutex> lock(service_capture_lock_);
       const bool frames_captured = service_capture_cv_.wait_for(
           lock, std::chrono::seconds(1), [this]() {
-            return (number_of_rgb_frames_captured_ >= frames_per_trigger_ &&
-                    number_of_depth_frames_captured_ >= frames_per_trigger_);
+            const bool color_ready = number_of_rgb_frames_captured_ >= frames_per_trigger_;
+            const bool depth_ready = number_of_depth_frames_captured_ >= frames_per_trigger_;
+            return trigger_require_both_images_ ? (color_ready && depth_ready)
+                                                : (color_ready || depth_ready);
           });
       RCLCPP_DEBUG_STREAM(logger_, "Captured " << number_of_rgb_frames_captured_ << " "
                                                << number_of_depth_frames_captured_);
       lock.unlock();
 
       if (frames_captured) {
-        sendLatestFrames(response, true, false);
+        sendLatestFrames(response, trigger_require_both_images_, false);
       } else {
         response->success = false;
         response->message = "Timed out waiting for triggered frames";

@@ -406,9 +406,8 @@ class OBCameraNode {
   void resetTriggerCaptureState();
   void sendSoftwareTriggerCallback(const std::shared_ptr<CameraTrigger::Request>& request,
                                    std::shared_ptr<CameraTrigger::Response>& response);
-  // Snapshot path: serve the latest buffered frameset (streaming mode)
   void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response, bool require_both,
-                        bool enforce_max_age);
+                        bool enforce_max_age, int64_t capture_start_steady_us = 0);
   bool makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
                          const stream_index_pair& stream_index,
                          sensor_msgs::msg::Image& image_msg,
@@ -807,11 +806,12 @@ class OBCameraNode {
   int warmup_trigger_frame_threshold_ = 10;
   bool software_trigger_enabled_ = false;
   int frames_per_trigger_ = 2;
-  // Latest-frameset buffer for the snapshot service in streaming mode.
-  // Holds the compressed (undecoded) frameset; color is decoded on demand.
-  std::mutex latest_frame_set_lock_;
-  std::shared_ptr<ob::FrameSet> latest_frame_set_;
-  int64_t latest_frame_set_arrival_steady_us_ = 0;
+  // Latest per-stream frames for the snapshot service in streaming mode.
+  std::mutex latest_frames_lock_;
+  std::shared_ptr<ob::Frame> latest_color_frame_;
+  std::shared_ptr<ob::Frame> latest_depth_frame_;
+  int64_t latest_color_frame_arrival_steady_us_ = 0;
+  int64_t latest_depth_frame_arrival_steady_us_ = 0;
   int frame_max_age_ms_ = 1000;
   bool trigger_require_both_images_ = true;
   // Decode state owned by the snapshot service path; shares code with the

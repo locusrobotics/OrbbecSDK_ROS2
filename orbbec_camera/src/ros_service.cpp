@@ -1672,32 +1672,60 @@ void OBCameraNode::fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Resp
 }
 
 void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response,
-                                    bool require_both, bool enforce_max_age) {
-  std::shared_ptr<ob::FrameSet> frame_set;
-  int64_t frame_set_arrival_steady_us = 0;
+                                    bool require_both, bool enforce_max_age,
+                                    int64_t capture_start_steady_us) {
+  std::shared_ptr<ob::Frame> color_frame;
+  std::shared_ptr<ob::Frame> depth_frame;
+  int64_t color_frame_arrival_steady_us = 0;
+  int64_t depth_frame_arrival_steady_us = 0;
   {
-    std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
-    frame_set = latest_frame_set_;
-    frame_set_arrival_steady_us = latest_frame_set_arrival_steady_us_;
+    std::lock_guard<std::mutex> lock(latest_frames_lock_);
+    color_frame = latest_color_frame_;
+    depth_frame = latest_depth_frame_;
+    color_frame_arrival_steady_us = latest_color_frame_arrival_steady_us_;
+    depth_frame_arrival_steady_us = latest_depth_frame_arrival_steady_us_;
   }
-  if (!frame_set) {
+  std::string color_status = color_frame ? "ok" : "not received";
+  std::string depth_status = depth_frame ? "ok" : "not received";
+  if (color_frame_arrival_steady_us <= capture_start_steady_us) {
+    if (color_frame) {
+      color_status = "not captured";
+    }
+    color_frame.reset();
+  }
+  if (depth_frame_arrival_steady_us <= capture_start_steady_us) {
+    if (depth_frame) {
+      depth_status = "not captured";
+    }
+    depth_frame.reset();
+  }
+  if (!color_frame && !depth_frame) {
     response->success = false;
     response->message = "no frames received yet";
     return;
   }
-  if (enforce_max_age) {
+  if (enforce_max_age && (color_frame || depth_frame)) {
     const auto now_steady_us =
         std::chrono::duration_cast<std::chrono::microseconds>(
             std::chrono::steady_clock::now().time_since_epoch())
             .count();
-    const auto age_us = now_steady_us - frame_set_arrival_steady_us;
     const auto max_age_us = static_cast<int64_t>(frame_max_age_ms_) * 1000;
-    if (age_us > max_age_us) {
-      response->success = false;
-      response->message = "latest frameset is stale (age " + std::to_string(age_us) +
-                          " us exceeds maximum " + std::to_string(frame_max_age_ms_) + " ms)";
-      return;
-    }
+    auto discard_stale_frame = [&](std::shared_ptr<ob::Frame>& frame,
+                                   int64_t arrival_steady_us, std::string& status,
+                                   const char* stream_name) {
+      if (!frame) {
+        return;
+      }
+      const auto age_us = now_steady_us - arrival_steady_us;
+      if (age_us > max_age_us) {
+        status = std::string("stale ") + stream_name + " frame (age " +
+                 std::to_string(age_us) + " us exceeds maximum " +
+                 std::to_string(frame_max_age_ms_) + " ms)";
+        frame.reset();
+      }
+    };
+    discard_stale_frame(color_frame, color_frame_arrival_steady_us, color_status, "color");
+    discard_stale_frame(depth_frame, depth_frame_arrival_steady_us, depth_status, "depth");
   }
   sensor_msgs::msg::Image color_image;
   sensor_msgs::msg::Image depth_image;
@@ -1705,22 +1733,14 @@ void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& re
   sensor_msgs::msg::CameraInfo depth_camera_info;
   bool has_color = false;
   bool has_depth = false;
-  std::string color_status = "ok";
-  std::string depth_status = "ok";
   try {
-    auto color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     if (color_frame) {
       has_color =
           makeSnapshotImage(color_frame, COLOR, color_image, color_camera_info, color_status);
-    } else {
-      color_status = "not in frameset";
     }
-    auto depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
     if (depth_frame) {
       has_depth =
           makeSnapshotImage(depth_frame, DEPTH, depth_image, depth_camera_info, depth_status);
-    } else {
-      depth_status = "not in frameset";
     }
   } catch (const ob::Error& e) {
     response->success = false;
@@ -1743,19 +1763,21 @@ void OBCameraNode::sendSoftwareTriggerCallback(
     std::shared_ptr<CameraTrigger::Response>& response) {
   (void)request;
   if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
-    // Streaming mode: serve the latest buffered frameset instead of triggering
+    // Streaming mode: serve the latest buffered frames instead of triggering
     sendLatestFrames(response, trigger_require_both_images_, frame_max_age_ms_ > 0);
     return;
   }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
+    int64_t capture_start_steady_us = 0;
     {
       std::lock_guard<std::mutex> lock(service_capture_lock_);
       number_of_rgb_frames_captured_ = 0;
       number_of_depth_frames_captured_ = 0;
-      service_capture_start_steady_us_ =
+      capture_start_steady_us =
           std::chrono::duration_cast<std::chrono::microseconds>(
               std::chrono::steady_clock::now().time_since_epoch())
               .count();
+      service_capture_start_steady_us_ = capture_start_steady_us;
       trigger_capture_active_ = true;
     }
     try {
@@ -1776,7 +1798,8 @@ void OBCameraNode::sendSoftwareTriggerCallback(
       lock.unlock();
 
       if (frames_captured) {
-        sendLatestFrames(response, trigger_require_both_images_, false);
+        sendLatestFrames(response, trigger_require_both_images_, false,
+                         capture_start_steady_us);
       } else {
         response->success = false;
         response->message = "Timed out waiting for triggered frames";

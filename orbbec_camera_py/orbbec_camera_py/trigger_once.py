@@ -123,7 +123,7 @@ def main(args=None):
     try:
         cv2.imshow('color', color)
         cv2.imshow('depth', colorize_depth(depth))
-        print('press any key in an image window to exit')
+        print('press any key in an image window to exit', flush=True)
         cv2.waitKey(0)
         cv2.destroyAllWindows()
     except cv2.error as e:

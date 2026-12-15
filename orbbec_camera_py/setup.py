@@ -26,6 +26,7 @@ setup(
     entry_points={
         "console_scripts": [
             "run_orbbec_trigger = orbbec_camera_py.run_orbbec_trigger:main",
+            "trigger_once = orbbec_camera_py.trigger_once:main",
         ],
     },
 )

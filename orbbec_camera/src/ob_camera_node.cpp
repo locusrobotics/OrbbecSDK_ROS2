@@ -900,9 +900,11 @@ void OBCameraNode::clean() noexcept {
   RCLCPP_DEBUG_STREAM(logger_, "Clean up buffers");
   try {
     {
-      std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
-      latest_frame_set_.reset();
-      latest_frame_set_arrival_steady_us_ = 0;
+      std::lock_guard<std::mutex> lock(latest_frames_lock_);
+      latest_color_frame_.reset();
+      latest_depth_frame_.reset();
+      latest_color_frame_arrival_steady_us_ = 0;
+      latest_depth_frame_arrival_steady_us_ = 0;
     }
     delete[] rgb_buffer_;
     rgb_buffer_ = nullptr;
@@ -4257,11 +4259,13 @@ void OBCameraNode::stopStreams() {
     set_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN);
   }
 
-  // Streams are stopped; the retained frameset is no longer the latest frame
+  // Streams are stopped; the retained frames are no longer current.
   {
-    std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
-    latest_frame_set_.reset();
-    latest_frame_set_arrival_steady_us_ = 0;
+    std::lock_guard<std::mutex> lock(latest_frames_lock_);
+    latest_color_frame_.reset();
+    latest_depth_frame_.reset();
+    latest_color_frame_arrival_steady_us_ = 0;
+    latest_depth_frame_arrival_steady_us_ = 0;
   }
 }
 
@@ -6370,24 +6374,30 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
       color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     }
 
-    auto final_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
-    auto final_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
+    auto processed_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
+    auto processed_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
     {
-      std::lock_guard<std::mutex> lock(latest_frame_set_lock_);
-      latest_frame_set_ = frame_set;
-      latest_frame_set_arrival_steady_us_ = frame_set_arrival_steady_us;
+      std::lock_guard<std::mutex> lock(latest_frames_lock_);
+      if (processed_color_frame) {
+        latest_color_frame_ = processed_color_frame;
+        latest_color_frame_arrival_steady_us_ = frame_set_arrival_steady_us;
+      }
+      if (processed_depth_frame) {
+        latest_depth_frame_ = processed_depth_frame;
+        latest_depth_frame_arrival_steady_us_ = frame_set_arrival_steady_us;
+      }
     }
     if (service_trigger_enabled_) {
       std::lock_guard<std::mutex> lock(service_capture_lock_);
       if (trigger_capture_active_ &&
           frame_set_arrival_steady_us > service_capture_start_steady_us_) {
-        if (final_color_frame) {
+        if (processed_color_frame) {
           ++number_of_rgb_frames_captured_;
         }
-        if (final_depth_frame) {
+        if (processed_depth_frame) {
           ++number_of_depth_frames_captured_;
         }
-        if (final_color_frame || final_depth_frame) {
+        if (processed_color_frame || processed_depth_frame) {
           service_capture_cv_.notify_all();
         }
       }

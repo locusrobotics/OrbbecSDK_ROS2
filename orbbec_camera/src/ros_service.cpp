@@ -2169,7 +2169,7 @@ bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
   // Convert pixel data; color is buffered compressed and decoded here on demand
   cv::Mat image;
   if (stream_index == DEPTH) {
-    if (frame->getFormat() != OB_FORMAT_Y16) {
+    if (frame->getFormat() != OB_FORMAT_Y16 && frame->getFormat() != OB_FORMAT_Z16) {
       error = "unsupported depth format " + std::to_string(static_cast<int>(frame->getFormat()));
       return false;
     }

@@ -1584,7 +1584,9 @@ bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
       error = "unsupported depth format " + std::to_string(static_cast<int>(frame->getFormat()));
       return false;
     }
-    image = cv::Mat(height, width, CV_16UC1, video_frame->getData());
+    cv::Mat raw_depth(height, width, CV_16UC1, video_frame->getData());
+    raw_depth.convertTo(image, CV_16UC1,
+                        frame->as<ob::DepthFrame>()->getValueScale());
   } else if (stream_index == COLOR) {
     if (frame->getFormat() != OB_FORMAT_MJPG && frame->getFormat() != OB_FORMAT_RGB) {
       error = "unsupported color format " + std::to_string(static_cast<int>(frame->getFormat()));

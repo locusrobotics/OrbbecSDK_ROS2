@@ -26,38 +26,7 @@ target_link_libraries(orbbec_service_streamer_node
     ${OpenCV_LIBRARIES}
 )
 
-add_library(orbbec_service_limiter
-    src/orbbec_service_limiter_node.cpp
-)
-ament_target_dependencies(orbbec_service_limiter
-    orbbec_camera_msgs
-    rclcpp
-)
-target_include_directories(orbbec_service_limiter PUBLIC include)
-
-add_executable(orbbec_service_limiter_node
-    src/orbbec_service_limiter_main.cpp
-)
-ament_target_dependencies(orbbec_service_limiter_node
-    orbbec_camera_msgs
-    rclcpp
-)
-target_link_libraries(orbbec_service_limiter_node orbbec_service_limiter)
-
-if(BUILD_TESTING)
-    find_package(ament_cmake_gtest REQUIRED)
-
-    ament_add_gtest(orbbec_service_limiter_test
-        test/orbbec_service_limiter_test.cpp
-    )
-    target_link_libraries(orbbec_service_limiter_test orbbec_service_limiter)
-    ament_target_dependencies(orbbec_service_limiter_test
-        orbbec_camera_msgs
-        rclcpp
-    )
-endif()
-
-install(TARGETS orbbec_service_limiter_node orbbec_service_streamer_node
+install(TARGETS orbbec_service_streamer_node
     DESTINATION lib/${PROJECT_NAME}
 )
 

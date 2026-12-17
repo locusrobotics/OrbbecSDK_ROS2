@@ -9,6 +9,7 @@ find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
+find_package(image_transport REQUIRED)
 find_package(OpenCV REQUIRED)
 
 include_directories(include)
@@ -21,6 +22,7 @@ target_link_libraries(orbbec_service_streamer_node
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
     cv_bridge::cv_bridge
+    image_transport::image_transport
     ${OpenCV_LIBRARIES}
 )
 

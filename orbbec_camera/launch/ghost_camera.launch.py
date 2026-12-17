@@ -5,7 +5,7 @@ from ament_index_python.packages import get_package_share_directory
 from launch_ros.actions import Node
 from launch import LaunchDescription, LaunchContext
 from launch.actions import IncludeLaunchDescription, GroupAction, TimerAction, DeclareLaunchArgument, OpaqueFunction
-from launch.launch_description_sources import PythonLaunchDescriptionSource
+from launch.launch_description_sources import AnyLaunchDescriptionSource, PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 
 PICK_CAMERA_MODE = os.environ.get("PICK_CAMERA_MODE", "stream")
@@ -219,12 +219,36 @@ def generate_launch_description():
         default_value="true",
         description="Require both color and depth images for a successful camera-trigger service response",
     )
+    frame_rate = DeclareLaunchArgument(
+        "frame_rate",
+        default_value="1.0",
+        description="Decimated stream frame rate in Hz",
+    )
+    decimator = IncludeLaunchDescription(
+        AnyLaunchDescriptionSource(
+            os.path.join(
+                get_package_share_directory("image_stream_decimator"),
+                "launch",
+                "interior_camera_streams.launch.xml",
+            )
+        ),
+        launch_arguments={
+            "namespace": "/",
+            "robot_name": "ghost_022",
+            "always_stream": "true",
+            "arm_cam": "true",
+            "all_cams": "true",
+            "framerate_hz": LaunchConfiguration("frame_rate"),
+        }.items(),
+    )
 
     ld = LaunchDescription([
         pick_camera_mode,
         robot_namespace,
         frame_max_age_ms,
         trigger_require_both_images,
+        frame_rate,
+        decimator,
         OpaqueFunction(function=launch_side_cameras)
     ])
 

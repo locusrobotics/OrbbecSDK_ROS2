@@ -1,6 +1,8 @@
 #ifndef ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
 #define ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
 
+#include <chrono>
+#include <optional>
 #include <orbbec_camera_msgs/srv/camera_trigger.hpp>
 #include <rclcpp/rclcpp.hpp>
 #include <sensor_msgs/msg/compressed_image.hpp>
@@ -20,6 +22,10 @@ namespace orbbec_camera_service_streamer
 
         rclcpp::Subscription<std_msgs::msg::String>::SharedPtr fa_active_streams_sub_;
         void fa_active_streams_callback(const std_msgs::msg::String::ConstSharedPtr& active_streams);
+
+        rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr frame_sub_;
+        std::optional<std::chrono::steady_clock::time_point> last_frame_time_;
+        void frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image);
 
         double framerate_hz_;
         bool always_stream_orbbecs_;

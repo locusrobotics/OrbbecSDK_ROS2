@@ -55,7 +55,7 @@ namespace orbbec_camera_service_streamer
             });
 
         if(always_stream_orbbecs_) {
-            stream_timer_->reset();
+            start_streaming();
         }
     }
 
@@ -86,6 +86,13 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::start_streaming()
     {
+        if(!frame_sub_) {
+            frame_sub_ = create_subscription<sensor_msgs::msg::Image>(
+                "color/image_raw", rclcpp::SensorDataQoS().keep_last(1),
+                [this](const sensor_msgs::msg::Image::ConstSharedPtr& image) { frame_callback(image); });
+            RCLCPP_INFO(get_logger(), "Subscribed to image topic %s", frame_sub_->get_topic_name());
+        }
+
         RCLCPP_INFO(get_logger(), "Started streaming");
         const bool stream_active = !stream_timer_->is_canceled();
         if(stream_active) {
@@ -99,6 +106,22 @@ namespace orbbec_camera_service_streamer
         if(always_stream_orbbecs_) { return; }
         RCLCPP_INFO(get_logger(), "Stopped streaming");
         stream_timer_->cancel();
+        if(frame_sub_) {
+            RCLCPP_INFO(get_logger(), "Unsubscribed from image topic %s", frame_sub_->get_topic_name());
+            frame_sub_.reset();
+            last_frame_time_.reset();
+        }
+    }
+
+    void OrbbecCameraServiceStreamer::frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image)
+    {
+        const auto now = std::chrono::steady_clock::now();
+        if(last_frame_time_ && now - *last_frame_time_ < std::chrono::duration<double>(1.0 / framerate_hz_)) {
+            return;
+        }
+        last_frame_time_ = now;
+        RCLCPP_INFO(get_logger(), "Selected frame %s at %d.%09u (not published yet)",
+                    image->header.frame_id.c_str(), image->header.stamp.sec, image->header.stamp.nanosec);
     }
 
     void OrbbecCameraServiceStreamer::stream_timer_callback()

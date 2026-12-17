@@ -8,6 +8,7 @@ find_package(ament_cmake REQUIRED)
 find_package(orbbec_camera_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
 find_package(cv_bridge REQUIRED)
 find_package(OpenCV REQUIRED)
 
@@ -16,13 +17,14 @@ include_directories(include)
 add_executable(orbbec_service_streamer_node
     src/orbbec_service_streamer_node.cpp
 )
-ament_target_dependencies(orbbec_service_streamer_node
-    orbbec_camera_msgs
-    rclcpp
-    sensor_msgs
-    cv_bridge
+target_link_libraries(orbbec_service_streamer_node
+    rclcpp::rclcpp
+    ${orbbec_camera_msgs_TARGETS}
+    ${sensor_msgs_TARGETS}
+    ${std_msgs_TARGETS}
+    cv_bridge::cv_bridge
+    ${OpenCV_LIBRARIES}
 )
-target_link_libraries(orbbec_service_streamer_node ${OpenCV_LIBRARIES})
 
 add_library(orbbec_service_limiter
     src/orbbec_service_limiter_node.cpp

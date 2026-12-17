@@ -5,7 +5,6 @@ project(orbbec_service_streamer)
 set(CMAKE_CXX_STANDARD 17)
 
 find_package(ament_cmake REQUIRED)
-find_package(orbbec_camera_msgs REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(sensor_msgs REQUIRED)
 find_package(std_msgs REQUIRED)
@@ -19,7 +18,6 @@ add_executable(orbbec_service_streamer_node
 )
 target_link_libraries(orbbec_service_streamer_node
     rclcpp::rclcpp
-    ${orbbec_camera_msgs_TARGETS}
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
     cv_bridge::cv_bridge

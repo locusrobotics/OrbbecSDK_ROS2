@@ -1,12 +1,8 @@
 <launch>
-    <arg name="max_image_age_s" default="0.5" description="Unused; retained for launch compatibility"/>
-    <arg name="service_timeout_s" default="0.4" description="Unused; retained for launch compatibility"/>
     <arg name="framerate_hz" default="5.0"/>
     <arg name="namespace" description="namespace to be applied to nodes"/>
     <arg name="robot_name" description="name of robot"/>
     <arg name="always_stream_orbbecs" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
-    <arg name="use_filtered" default="true" description="Unused; retained for launch compatibility"/>
-    <arg name="verbose_logging" default="false" description="Unused; retained for launch compatibility"/>
     <arg name="all_cams" default="false" description="Enable streaming of all pick cameras"/>
     <arg name="arm_cam" default="true" description="Enable streaming of arm pick cameras"/>
     <group if="$(var all_cams)">
@@ -14,45 +10,29 @@
          <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_a_left_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
-            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
-            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
-            <arg name="use_filtered" value="$(var use_filtered)"/>
-            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_a_right_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
-            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
-            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
-            <arg name="use_filtered" value="$(var use_filtered)"/>
-            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_b_left_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
-            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
-            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
-            <arg name="use_filtered" value="$(var use_filtered)"/>
-            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
 
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="inward_b_right_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
-            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
-            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
-            <arg name="use_filtered" value="$(var use_filtered)"/>
-            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
     </group>
     <group if="$(var arm_cam)">
@@ -60,12 +40,8 @@
         <include file="$(find-pkg-share orbbec_service_streamer)/launch/orbbec_service_streamer.launch.xml">
             <arg name="camera_name" value="aspen_arm_wrist_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
-            <arg name="max_image_age_s" value="$(var max_image_age_s)"/>
-            <arg name="service_timeout_s" value="$(var service_timeout_s)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
             <arg name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
-            <arg name="use_filtered" value="$(var use_filtered)"/>
-            <arg name="verbose_logging" value="$(var verbose_logging)"/>
         </include>
     </group>
 </launch>

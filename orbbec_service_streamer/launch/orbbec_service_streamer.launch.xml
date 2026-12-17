@@ -2,13 +2,8 @@
     <arg name="robot_name" description="name of robot"/>
     <arg name="camera_name" default="" description="namespace to be applied to camera topics"/>
     <arg name="output" default="both" description="pipe node output [screen|log|both]"/>
-    <arg name="log_level" default="info" description="debug log level [DEBUG|INFO|WARN|ERROR|FATAL]"/>
-    <arg name="max_image_age_s" default="0.15" description="Unused; retained for launch compatibility"/>
-    <arg name="service_timeout_s" default="0.5" description="Unused; retained for launch compatibility"/>
     <arg name="framerate_hz" default="5.0"/>
     <arg name="always_stream_orbbecs" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
-    <arg name="use_filtered" default="true" description="Unused; retained for launch compatibility"/>
-    <arg name="verbose_logging" default="false" description="Unused; retained for launch compatibility"/>
 
     <group>
         <push_ros_namespace namespace="$(var camera_name)" />
@@ -16,7 +11,6 @@
             <param name="framerate_hz" value="$(var framerate_hz)"/>
             <param name="always_stream_orbbecs" value="$(var always_stream_orbbecs)"/>
             <remap from="output_topic" to="service_stream/compressed"/>
-            <remap from="input_service" to="send_service_trigger"/>
             <remap from="fa_active_streams" to="/$(var robot_name)/fa_active_streams"/>
         </node>
     </group>

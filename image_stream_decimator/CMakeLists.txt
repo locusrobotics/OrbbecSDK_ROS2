@@ -1,6 +1,6 @@
 
 cmake_minimum_required(VERSION 3.5)
-project(orbbec_service_streamer)
+project(image_stream_decimator)
 
 set(CMAKE_CXX_STANDARD 17)
 
@@ -14,10 +14,10 @@ find_package(OpenCV REQUIRED)
 
 include_directories(include)
 
-add_executable(orbbec_service_streamer_node
-    src/orbbec_service_streamer_node.cpp
+add_executable(image_stream_decimator_node
+    src/image_stream_decimator_node.cpp
 )
-target_link_libraries(orbbec_service_streamer_node
+target_link_libraries(image_stream_decimator_node
     rclcpp::rclcpp
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
@@ -26,7 +26,7 @@ target_link_libraries(orbbec_service_streamer_node
     ${OpenCV_LIBRARIES}
 )
 
-install(TARGETS orbbec_service_streamer_node
+install(TARGETS image_stream_decimator_node
     DESTINATION lib/${PROJECT_NAME}
 )
 

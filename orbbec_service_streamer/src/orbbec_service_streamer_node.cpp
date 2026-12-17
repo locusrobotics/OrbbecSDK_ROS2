@@ -129,17 +129,24 @@ namespace orbbec_camera_service_streamer
             return;
         }
         last_frame_time_ = now;
+        sensor_msgs::msg::Image::SharedPtr resized_msg;
         try {
             const auto cv_image = cv_bridge::toCvShare(image);
             cv::Mat resized_image;
             cv::resize(cv_image->image, resized_image, cv::Size(), resize_scale_, resize_scale_, cv::INTER_AREA);
-            const auto resized_msg = cv_bridge::CvImage(image->header, image->encoding, resized_image).toImageMsg();
-            frame_stream_pub_.publish(resized_msg);
+            resized_msg = cv_bridge::CvImage(image->header, image->encoding, resized_image).toImageMsg();
         }
-        catch(const std::exception& ex) {
+        catch(const cv_bridge::Exception& ex) {
+            RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,
+                                        "Failed to convert image: " << ex.what());
+            return;
+        }
+        catch(const cv::Exception& ex) {
             RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,
                                         "Failed to process image: " << ex.what());
+            return;
         }
+        frame_stream_pub_.publish(resized_msg);
     }
 }// namespace orbbec_camera_service_streamer
 

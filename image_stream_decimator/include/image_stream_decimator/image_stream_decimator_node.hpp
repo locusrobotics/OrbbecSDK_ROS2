@@ -1,5 +1,5 @@
-#ifndef ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
-#define ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
+#ifndef IMAGE_STREAM_DECIMATOR_IMAGE_STREAM_DECIMATOR_NODE_HPP
+#define IMAGE_STREAM_DECIMATOR_IMAGE_STREAM_DECIMATOR_NODE_HPP
 
 #include <chrono>
 #include <image_transport/publisher.hpp>
@@ -8,11 +8,11 @@
 #include <sensor_msgs/msg/image.hpp>
 #include <std_msgs/msg/string.hpp>
 
-namespace orbbec_camera_service_streamer
+namespace image_stream_decimator
 {
-    class OrbbecCameraServiceStreamer : public rclcpp::Node {
+    class ImageStreamDecimator : public rclcpp::Node {
     public:
-        OrbbecCameraServiceStreamer();
+        ImageStreamDecimator();
 
     private:
         image_transport::Publisher frame_stream_pub_;
@@ -25,11 +25,11 @@ namespace orbbec_camera_service_streamer
         void frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image);
 
         double framerate_hz_;
-        bool always_stream_orbbecs_;
+        bool always_stream_;
         double resize_scale_;
         void start_streaming();
         void stop_streaming();
     };
-}// namespace orbbec_camera_service_streamer
+}// namespace image_stream_decimator
 
-#endif// ORBBEC_SERVICE_STREAMER_ORBBEC_SERVICE_STREAMER_NODE_HPP
+#endif// IMAGE_STREAM_DECIMATOR_IMAGE_STREAM_DECIMATOR_NODE_HPP

@@ -1,4 +1,4 @@
-#include "orbbec_service_streamer/orbbec_service_streamer_node.hpp"
+#include "image_stream_decimator/image_stream_decimator_node.hpp"
 
 #include <algorithm>
 #include <cv_bridge/cv_bridge.hpp>
@@ -6,12 +6,12 @@
 #include <opencv2/imgproc.hpp>
 #include <sstream>
 
-namespace orbbec_camera_service_streamer
+namespace image_stream_decimator
 {
-    OrbbecCameraServiceStreamer::OrbbecCameraServiceStreamer() : Node("orbbec_camera_service_streamer_node")
+    ImageStreamDecimator::ImageStreamDecimator() : Node("image_stream_decimator")
     {
         auto framerate_hz_desc = rcl_interfaces::msg::ParameterDescriptor();
-        framerate_hz_desc.description = "framerate to stream pick cameras at";
+        framerate_hz_desc.description = "framerate to stream images at";
         framerate_hz_ = declare_parameter<double>("framerate_hz", 1.0, framerate_hz_desc);
 
         // Validate and clamp framerate_hz_ to a reasonable range
@@ -24,9 +24,9 @@ namespace orbbec_camera_service_streamer
             framerate_hz_ = 60.0;
         }
 
-        auto always_stream_orbbecs_desc = rcl_interfaces::msg::ParameterDescriptor();
-        always_stream_orbbecs_desc.description = "Allows for always active camera streaming, instead of just when requested by FA";
-        always_stream_orbbecs_ = declare_parameter<bool>("always_stream_orbbecs", false, always_stream_orbbecs_desc);
+        auto always_stream_desc = rcl_interfaces::msg::ParameterDescriptor();
+        always_stream_desc.description = "Allows for always active image streaming, instead of just when requested by FA";
+        always_stream_ = declare_parameter<bool>("always_stream", false, always_stream_desc);
 
         auto resize_scale_desc = rcl_interfaces::msg::ParameterDescriptor();
         resize_scale_desc.description = "Scale factor applied to frames before compression and publish";
@@ -66,12 +66,12 @@ namespace orbbec_camera_service_streamer
                 fa_active_streams_callback(active_streams);
             });
 
-        if(always_stream_orbbecs_) {
+        if(always_stream_) {
             start_streaming();
         }
     }
 
-    void OrbbecCameraServiceStreamer::fa_active_streams_callback(
+    void ImageStreamDecimator::fa_active_streams_callback(
         const std_msgs::msg::String::ConstSharedPtr& active_streams)
     {
         const std::string this_topic =
@@ -97,7 +97,7 @@ namespace orbbec_camera_service_streamer
     }
 
 
-    void OrbbecCameraServiceStreamer::start_streaming()
+    void ImageStreamDecimator::start_streaming()
     {
         if(frame_sub_) {
             return;
@@ -108,9 +108,9 @@ namespace orbbec_camera_service_streamer
         RCLCPP_INFO(get_logger(), "Subscribed to image topic %s", frame_sub_->get_topic_name());
     }
 
-    void OrbbecCameraServiceStreamer::stop_streaming()
+    void ImageStreamDecimator::stop_streaming()
     {
-        if(always_stream_orbbecs_) { return; }
+        if(always_stream_) { return; }
         if(frame_sub_) {
             RCLCPP_INFO(get_logger(), "Unsubscribed from image topic %s", frame_sub_->get_topic_name());
             frame_sub_.reset();
@@ -118,7 +118,7 @@ namespace orbbec_camera_service_streamer
         }
     }
 
-    void OrbbecCameraServiceStreamer::frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image)
+    void ImageStreamDecimator::frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image)
     {
         if(frame_stream_pub_.getNumSubscribers() == 0) {
             return;
@@ -148,12 +148,12 @@ namespace orbbec_camera_service_streamer
         }
         frame_stream_pub_.publish(resized_msg);
     }
-}// namespace orbbec_camera_service_streamer
+}// namespace image_stream_decimator
 
 int main(int argc, char* argv[])
 {
     rclcpp::init(argc, argv);
-    rclcpp::spin(std::make_shared<orbbec_camera_service_streamer::OrbbecCameraServiceStreamer>());
+    rclcpp::spin(std::make_shared<image_stream_decimator::ImageStreamDecimator>());
     rclcpp::shutdown();
     return 0;
 }

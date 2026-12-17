@@ -1,9 +1,9 @@
 #include "orbbec_service_streamer/orbbec_service_streamer_node.hpp"
 
+#include <algorithm>
 #include <cv_bridge/cv_bridge.hpp>
-#include <opencv2/imgcodecs.hpp>
+#include <image_transport/image_transport.hpp>
 #include <opencv2/imgproc.hpp>
-#include <sensor_msgs/image_encodings.hpp>
 #include <sstream>
 
 namespace orbbec_camera_service_streamer
@@ -38,13 +38,28 @@ namespace orbbec_camera_service_streamer
 
         auto jpeg_quality_desc = rcl_interfaces::msg::ParameterDescriptor();
         jpeg_quality_desc.description = "JPEG quality in range [1, 100] used for compressed output";
-        jpeg_quality_ = declare_parameter<int>("jpeg_quality", 75, jpeg_quality_desc);
-        if(jpeg_quality_ < 1 || jpeg_quality_ > 100) {
+        int jpeg_quality = declare_parameter<int>("jpeg_quality", 75, jpeg_quality_desc);
+        if(jpeg_quality < 1 || jpeg_quality > 100) {
             RCLCPP_WARN(get_logger(), "jpeg_quality must be in [1, 100], clamping to 75");
-            jpeg_quality_ = 75;
+            jpeg_quality = 75;
         }
 
-        frame_stream_pub_ = create_publisher<sensor_msgs::msg::CompressedImage>("output_topic", 1);
+        const auto base_topic = get_node_topics_interface()->resolve_topic_name("output_topic");
+        auto parameter_base = base_topic.substr(std::string(get_namespace()).size());
+        if(!parameter_base.empty() && parameter_base.front() == '/') {
+            parameter_base.erase(0, 1);
+        }
+        std::replace(parameter_base.begin(), parameter_base.end(), '/', '.');
+
+        rcl_interfaces::msg::ParameterDescriptor transport_quality_desc;
+        rcl_interfaces::msg::IntegerRange quality_range;
+        quality_range.from_value = 1;
+        quality_range.to_value = 100;
+        quality_range.step = 1;
+        transport_quality_desc.integer_range.push_back(quality_range);
+        declare_parameter<int>(parameter_base + ".compressed.jpeg_quality", jpeg_quality, transport_quality_desc);
+        frame_stream_pub_ = image_transport::create_publisher(
+            image_transport::RequiredInterfaces(*this), "output_topic", rclcpp::QoS(1));
 
         fa_active_streams_sub_ = create_subscription<std_msgs::msg::String>(
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {
@@ -59,7 +74,8 @@ namespace orbbec_camera_service_streamer
     void OrbbecCameraServiceStreamer::fa_active_streams_callback(
         const std_msgs::msg::String::ConstSharedPtr& active_streams)
     {
-        const std::string this_topic = frame_stream_pub_->get_topic_name();
+        const std::string this_topic =
+            get_node_topics_interface()->resolve_topic_name(frame_stream_pub_.getTopic() + "/compressed");
 
         bool this_stream_requested = false;
         std::string streamed_topic;
@@ -104,26 +120,21 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::frame_callback(const sensor_msgs::msg::Image::ConstSharedPtr& image)
     {
+        if(frame_stream_pub_.getNumSubscribers() == 0) {
+            return;
+        }
+
         const auto now = std::chrono::steady_clock::now();
         if(last_frame_time_ && now - *last_frame_time_ < std::chrono::duration<double>(1.0 / framerate_hz_)) {
             return;
         }
         last_frame_time_ = now;
         try {
-            const auto cv_image = cv_bridge::toCvShare(image, sensor_msgs::image_encodings::BGR8);
+            const auto cv_image = cv_bridge::toCvShare(image);
             cv::Mat resized_image;
             cv::resize(cv_image->image, resized_image, cv::Size(), resize_scale_, resize_scale_, cv::INTER_AREA);
-
-            sensor_msgs::msg::CompressedImage compressed_msg;
-            compressed_msg.header = image->header;
-            compressed_msg.format = "jpeg";
-            const std::vector<int> compression_params = {cv::IMWRITE_JPEG_QUALITY, jpeg_quality_};
-            if(!cv::imencode(".jpg", resized_image, compressed_msg.data, compression_params)) {
-                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Failed to JPEG-encode image");
-                return;
-            }
-
-            frame_stream_pub_->publish(compressed_msg);
+            const auto resized_msg = cv_bridge::CvImage(image->header, image->encoding, resized_image).toImageMsg();
+            frame_stream_pub_.publish(resized_msg);
         }
         catch(const std::exception& ex) {
             RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,

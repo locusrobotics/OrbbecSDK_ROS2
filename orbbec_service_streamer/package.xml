@@ -2,7 +2,7 @@
 <package format="3">
   <name>orbbec_service_streamer</name>
   <version>0.0.1</version>
-  <description>Allows for streaming from cameras frame by frame</description>
+  <description>Publishes rate-limited, resized camera image streams</description>
 
   <maintainer email="osullivan@locusrobotics.com">Owen Sullivan</maintainer>
 
@@ -10,7 +10,6 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
 
-  <depend>orbbec_camera_msgs</depend>
   <depend>rclcpp</depend>
   <depend>sensor_msgs</depend>
   <depend>std_msgs</depend>

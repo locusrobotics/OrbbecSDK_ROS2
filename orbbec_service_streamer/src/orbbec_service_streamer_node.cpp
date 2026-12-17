@@ -3,6 +3,7 @@
 #include <cv_bridge/cv_bridge.hpp>
 #include <opencv2/imgcodecs.hpp>
 #include <opencv2/imgproc.hpp>
+#include <sensor_msgs/image_encodings.hpp>
 #include <sstream>
 
 namespace orbbec_camera_service_streamer
@@ -44,10 +45,6 @@ namespace orbbec_camera_service_streamer
         }
 
         frame_stream_pub_ = create_publisher<sensor_msgs::msg::CompressedImage>("output_topic", 1);
-        frame_client_ = create_client<CameraTrigger>("input_service");
-        stream_timer_ = create_wall_timer(
-            std::chrono::milliseconds((int) (1000.0 / framerate_hz_)), [this]() { this->stream_timer_callback(); }, {},
-            false);
 
         fa_active_streams_sub_ = create_subscription<std_msgs::msg::String>(
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {
@@ -86,26 +83,18 @@ namespace orbbec_camera_service_streamer
 
     void OrbbecCameraServiceStreamer::start_streaming()
     {
-        if(!frame_sub_) {
-            frame_sub_ = create_subscription<sensor_msgs::msg::Image>(
-                "color/image_raw", rclcpp::SensorDataQoS().keep_last(1),
-                [this](const sensor_msgs::msg::Image::ConstSharedPtr& image) { frame_callback(image); });
-            RCLCPP_INFO(get_logger(), "Subscribed to image topic %s", frame_sub_->get_topic_name());
-        }
-
-        RCLCPP_INFO(get_logger(), "Started streaming");
-        const bool stream_active = !stream_timer_->is_canceled();
-        if(stream_active) {
+        if(frame_sub_) {
             return;
         }
-        stream_timer_->reset();
+        frame_sub_ = create_subscription<sensor_msgs::msg::Image>(
+            "color/image_raw", rclcpp::SensorDataQoS().keep_last(1),
+            [this](const sensor_msgs::msg::Image::ConstSharedPtr& image) { frame_callback(image); });
+        RCLCPP_INFO(get_logger(), "Subscribed to image topic %s", frame_sub_->get_topic_name());
     }
 
     void OrbbecCameraServiceStreamer::stop_streaming()
     {
         if(always_stream_orbbecs_) { return; }
-        RCLCPP_INFO(get_logger(), "Stopped streaming");
-        stream_timer_->cancel();
         if(frame_sub_) {
             RCLCPP_INFO(get_logger(), "Unsubscribed from image topic %s", frame_sub_->get_topic_name());
             frame_sub_.reset();
@@ -120,53 +109,26 @@ namespace orbbec_camera_service_streamer
             return;
         }
         last_frame_time_ = now;
-        RCLCPP_INFO(get_logger(), "Selected frame %s at %d.%09u (not published yet)",
-                    image->header.frame_id.c_str(), image->header.stamp.sec, image->header.stamp.nanosec);
-    }
+        try {
+            const auto cv_image = cv_bridge::toCvShare(image, sensor_msgs::image_encodings::BGR8);
+            cv::Mat resized_image;
+            cv::resize(cv_image->image, resized_image, cv::Size(), resize_scale_, resize_scale_, cv::INTER_AREA);
 
-    void OrbbecCameraServiceStreamer::stream_timer_callback()
-    {
-        if(!frame_client_->service_is_ready()) {
-            RCLCPP_INFO_THROTTLE(get_logger(), *get_clock(), 10000, "Frame server not ready");
-            return;
-        }
-
-        if(frame_client_->prune_pending_requests() > 0) {
-            RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Frame server did not respond on time");
-        }
-
-        const auto frame_request = std::make_shared<CameraTrigger::Request>();
-        frame_client_->async_send_request(frame_request, [this](rclcpp::Client<CameraTrigger>::SharedFuture future) {
-            try {
-                const auto response = future.get();
-                if(!response->success) {
-                    RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,
-                                                "Frame request returned failure: " << response->message);
-                    return;
-                }
-
-                auto image_msg = std::make_shared<sensor_msgs::msg::Image>(response->rgb_image);
-                auto cv_image = cv_bridge::toCvCopy(image_msg, image_msg->encoding);
-
-                cv::Mat resized_image;
-                cv::resize(cv_image->image, resized_image, cv::Size(), resize_scale_, resize_scale_, cv::INTER_AREA);
-
-                sensor_msgs::msg::CompressedImage compressed_msg;
-                compressed_msg.header = image_msg->header;
-                compressed_msg.format = "jpeg";
-                const std::vector<int> compression_params = {cv::IMWRITE_JPEG_QUALITY, jpeg_quality_};
-                if(!cv::imencode(".jpg", resized_image, compressed_msg.data, compression_params)) {
-                    RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Failed to JPEG-encode image");
-                    return;
-                }
-
-                frame_stream_pub_->publish(compressed_msg);
+            sensor_msgs::msg::CompressedImage compressed_msg;
+            compressed_msg.header = image->header;
+            compressed_msg.format = "jpeg";
+            const std::vector<int> compression_params = {cv::IMWRITE_JPEG_QUALITY, jpeg_quality_};
+            if(!cv::imencode(".jpg", resized_image, compressed_msg.data, compression_params)) {
+                RCLCPP_WARN_THROTTLE(get_logger(), *get_clock(), 5000, "Failed to JPEG-encode image");
+                return;
             }
-            catch(const std::exception& ex) {
-                RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,
-                                            "Failed to process frame request response: " << ex.what());
-            }
-        });
+
+            frame_stream_pub_->publish(compressed_msg);
+        }
+        catch(const std::exception& ex) {
+            RCLCPP_WARN_STREAM_THROTTLE(get_logger(), *get_clock(), 5000,
+                                        "Failed to process image: " << ex.what());
+        }
     }
 }// namespace orbbec_camera_service_streamer
 

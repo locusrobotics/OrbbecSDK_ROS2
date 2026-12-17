@@ -899,6 +899,13 @@ void OBCameraNode::clean() noexcept {
 
   RCLCPP_DEBUG_STREAM(logger_, "Clean up buffers");
   try {
+    {
+      std::lock_guard<std::mutex> lock(latest_frames_lock_);
+      latest_color_frame_.reset();
+      latest_depth_frame_.reset();
+      latest_color_frame_arrival_steady_us_ = 0;
+      latest_depth_frame_arrival_steady_us_ = 0;
+    }
     delete[] rgb_buffer_;
     rgb_buffer_ = nullptr;
     rgb_buffer_size_ = 0;
@@ -4251,6 +4258,15 @@ void OBCameraNode::stopStreams() {
     RCLCPP_ERROR_STREAM(logger_, "Failed to stop pipeline");
     set_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN);
   }
+
+  // Streams are stopped; the retained frames are no longer current.
+  {
+    std::lock_guard<std::mutex> lock(latest_frames_lock_);
+    latest_color_frame_.reset();
+    latest_depth_frame_.reset();
+    latest_color_frame_arrival_steady_us_ = 0;
+    latest_depth_frame_arrival_steady_us_ = 0;
+  }
 }
 
 void OBCameraNode::stopIMU() {
@@ -4564,6 +4580,8 @@ void OBCameraNode::getParameters() {
   setAndGetNodeParameter<bool>(trigger_out_enabled_, "trigger_out_enabled", true);
   setAndGetNodeParameter<bool>(software_trigger_enabled_, "software_trigger_enabled", false);
   setAndGetNodeParameter<bool>(service_trigger_enabled_, "service_trigger_enabled", false);
+  setAndGetNodeParameter<int>(frame_max_age_ms_, "frame_max_age_ms", 1000);
+  setAndGetNodeParameter<bool>(trigger_require_both_images_, "trigger_require_both_images", true);
   setAndGetNodeParameter<bool>(enable_ptp_config_, "enable_ptp_config", false);
   setAndGetNodeParameter<std::string>(cloud_frame_id_, "cloud_frame_id", "");
   if (enable_colored_point_cloud_ || enable_d2c_viewer_) {
@@ -6222,9 +6240,9 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
   if (frame_set == nullptr) {
     return;
   }
+  const auto frame_set_arrival_steady_us = getSteadyNowUs();
   if (frame_timestamp_csv_logger_ && frame_timestamp_csv_logger_->enabled()) {
     const auto frame_set_arrival_system_us = getSystemNowUs();
-    const auto frame_set_arrival_steady_us = getSteadyNowUs();
     auto final_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
     auto final_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
     const bool track_color = enable_stream_[COLOR] && static_cast<bool>(final_color_frame);
@@ -6354,6 +6372,35 @@ void OBCameraNode::onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set
       frame_set = processEnhancedDepthFilter(frame_set);
       depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
       color_frame = frame_set->getFrame(OB_FRAME_COLOR);
+    }
+
+    auto processed_color_frame = frame_set->getFrame(OB_FRAME_COLOR);
+    auto processed_depth_frame = frame_set->getFrame(OB_FRAME_DEPTH);
+    {
+      std::lock_guard<std::mutex> lock(latest_frames_lock_);
+      if (processed_color_frame) {
+        latest_color_frame_ = processed_color_frame;
+        latest_color_frame_arrival_steady_us_ = frame_set_arrival_steady_us;
+      }
+      if (processed_depth_frame) {
+        latest_depth_frame_ = processed_depth_frame;
+        latest_depth_frame_arrival_steady_us_ = frame_set_arrival_steady_us;
+      }
+    }
+    if (service_trigger_enabled_) {
+      std::lock_guard<std::mutex> lock(service_capture_lock_);
+      if (trigger_capture_active_ &&
+          frame_set_arrival_steady_us > service_capture_start_steady_us_) {
+        if (processed_color_frame) {
+          ++number_of_rgb_frames_captured_;
+        }
+        if (processed_depth_frame) {
+          ++number_of_depth_frames_captured_;
+        }
+        if (processed_color_frame || processed_depth_frame) {
+          service_capture_cv_.notify_all();
+        }
+      }
     }
 
     // Refresh frame from current frameset before logging to reflect post-filter/alignment output.
@@ -6515,7 +6562,7 @@ void OBCameraNode::onNewRightColorFrameCallback() {
 }
 
 std::shared_ptr<ob::Frame> OBCameraNode::softwareDecodeColorFrame(
-    const std::shared_ptr<ob::Frame> &frame, const stream_index_pair &stream_index) {
+    const std::shared_ptr<ob::Frame> &frame, ob::FormatConvertFilter &filter) {
   if (frame == nullptr) {
     return nullptr;
   }
@@ -6529,21 +6576,14 @@ std::shared_ptr<ob::Frame> OBCameraNode::softwareDecodeColorFrame(
     return frame;
   }
 
-  ob::FormatConvertFilter *filter = &format_convert_filter_;
-  if (stream_index == COLOR_LEFT) {
-    filter = &format_convert_filter_left_;
-  } else if (stream_index == COLOR_RIGHT) {
-    filter = &format_convert_filter_right_;
-  }
-
-  if (!setupFormatConvertType(frame->getFormat(), *filter)) {
+  if (!setupFormatConvertType(frame->getFormat(), filter)) {
     RCLCPP_ERROR(logger_, "Unsupported color format: %d", frame->getFormat());
     return nullptr;
   }
 
   std::shared_ptr<ob::Frame> color_frame;
   try {
-    color_frame = filter->process(frame);
+    color_frame = filter.process(frame);
   } catch (const ob::Error &e) {
     RCLCPP_ERROR_STREAM(logger_,
                         "Format convert failed: " << orbbec_camera::formatObErrorWithStatus(e));
@@ -6572,6 +6612,57 @@ bool OBCameraNode::isColorFrameDecodeRequired(const std::shared_ptr<ob::Frame> &
       format == OB_FORMAT_RGBA || format == OB_FORMAT_BGRA || format == OB_FORMAT_Y16 ||
       format == OB_FORMAT_Y8) {
     return false;
+  }
+  return true;
+}
+
+bool OBCameraNode::decodeColorFrameToRGB(const std::shared_ptr<ob::Frame> &frame, uint8_t *&buffer,
+                                         size_t &buffer_size, std::vector<uint8_t> *snapshot_buffer,
+                                         const std::shared_ptr<JPEGDecoder> &hw_decoder,
+                                         ob::FormatConvertFilter &sw_filter, int expected_width,
+                                         int expected_height) {
+  if (frame == nullptr || !buffer) {
+    return false;
+  }
+  bool is_decoded = false;
+#if defined(USE_RK_HW_DECODER) || defined(USE_NV_HW_DECODER)
+  if (frame->getFormat() == OB_FORMAT_MJPG && hw_decoder) {
+    auto video_frame = frame->as<ob::ColorFrame>();
+    bool ret = false;
+    if (video_frame && static_cast<int>(video_frame->getWidth()) == expected_width &&
+        static_cast<int>(video_frame->getHeight()) == expected_height) {
+      ret = hw_decoder->decode(video_frame, buffer);
+    }
+    if (!ret) {
+      RCLCPP_ERROR_STREAM(logger_, "Decode frame failed");
+      is_decoded = false;
+    } else {
+      is_decoded = true;
+    }
+  }
+#else
+  (void)hw_decoder;
+  (void)expected_width;
+  (void)expected_height;
+#endif
+  if (!is_decoded) {
+    auto video_frame = softwareDecodeColorFrame(frame, sw_filter);
+    if (!video_frame) {
+      RCLCPP_ERROR_STREAM(logger_, "Failed to convert frame to video frame");
+      return false;
+    }
+    if (video_frame->getDataSize() > buffer_size) {
+      if (snapshot_buffer) {
+        snapshot_buffer->resize(video_frame->getDataSize());
+        buffer = snapshot_buffer->data();
+        buffer_size = snapshot_buffer->size();
+      } else {
+        delete[] buffer;
+        buffer_size = video_frame->getDataSize();
+        buffer = new uint8_t[buffer_size];
+      }
+    }
+    memcpy(buffer, video_frame->getData(), video_frame->getDataSize());
   }
   return true;
 }
@@ -6619,74 +6710,31 @@ bool OBCameraNode::decodeColorFrameToBuffer(const std::shared_ptr<ob::Frame> &fr
     has_subscriber = true;
   }
 
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     return false;
   }
 
   std::shared_ptr<JPEGDecoder> decoder;
+  ob::FormatConvertFilter *filter = &format_convert_filter_;
+  uint8_t **target_buffer = &rgb_buffer_;
+  size_t *target_buffer_size = &rgb_buffer_size_;
   if (stream_index == COLOR_LEFT) {
     decoder = jpeg_decoder_left_;
+    filter = &format_convert_filter_left_;
+    target_buffer = &rgb_buffer_left_;
+    target_buffer_size = &rgb_buffer_left_size_;
   } else if (stream_index == COLOR_RIGHT) {
     decoder = jpeg_decoder_right_;
+    filter = &format_convert_filter_right_;
+    target_buffer = &rgb_buffer_right_;
+    target_buffer_size = &rgb_buffer_right_size_;
   } else {
     decoder = jpeg_decoder_;
   }
-  bool is_decoded = false;
-  if (!frame) {
-    return false;
-  }
-
-#if defined(USE_RK_HW_DECODER) || defined(USE_NV_HW_DECODER)
-  if (frame && frame->getFormat() != OB_FORMAT_RGB888) {
-    if (frame->getFormat() == OB_FORMAT_MJPG && decoder) {
-      CHECK_NOTNULL(decoder.get());
-      CHECK_NOTNULL(buffer);
-      auto video_frame = frame->as<ob::ColorFrame>();
-      bool ret = false;
-      if (video_frame && width_.count(stream_index) && height_.count(stream_index) &&
-          static_cast<int>(video_frame->getWidth()) == width_[stream_index] &&
-          static_cast<int>(video_frame->getHeight()) == height_[stream_index]) {
-        ret = decoder->decode(video_frame, buffer);
-      }
-      if (!ret) {
-        RCLCPP_ERROR_STREAM(logger_, "Decode frame failed");
-        is_decoded = false;
-
-      } else {
-        is_decoded = true;
-      }
-    }
-  }
-#endif
-  if (!is_decoded) {
-    auto video_frame = softwareDecodeColorFrame(frame, stream_index);
-    if (!video_frame) {
-      RCLCPP_ERROR_STREAM(logger_, "Failed to convert frame to video frame");
-      return false;
-    }
-    uint8_t **target_buffer = nullptr;
-    size_t *target_buffer_size = nullptr;
-    if (stream_index == COLOR_LEFT) {
-      target_buffer = &rgb_buffer_left_;
-      target_buffer_size = &rgb_buffer_left_size_;
-    } else if (stream_index == COLOR_RIGHT) {
-      target_buffer = &rgb_buffer_right_;
-      target_buffer_size = &rgb_buffer_right_size_;
-    } else {
-      target_buffer = &rgb_buffer_;
-      target_buffer_size = &rgb_buffer_size_;
-    }
-    if (video_frame->getDataSize() > *target_buffer_size) {
-      delete[](*target_buffer);
-      *target_buffer_size = video_frame->getDataSize();
-      *target_buffer = new uint8_t[*target_buffer_size];
-      buffer = *target_buffer;
-    }
-    CHECK_NOTNULL(buffer);
-    memcpy(buffer, video_frame->getData(), video_frame->getDataSize());
-    return true;
-  }
-  return true;
+  const int expected_width = width_.count(stream_index) ? width_[stream_index] : -1;
+  const int expected_height = height_.count(stream_index) ? height_[stream_index] : -1;
+  return decodeColorFrameToRGB(frame, *target_buffer, *target_buffer_size, nullptr, decoder, *filter,
+                               expected_width, expected_height);
 }
 
 std::shared_ptr<ob::Frame> OBCameraNode::decodeIRMJPGFrame(
@@ -6746,7 +6794,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   has_subscriber =
       has_subscriber || (metadata_publishers_.count(stream_index) &&
                          metadata_publishers_[stream_index]->get_subscription_count() > 0);
-  if (!has_subscriber && !service_capture_started_) {
+  if (!has_subscriber) {
     record_image_publish_skipped();
     return;
   }
@@ -6860,7 +6908,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     }
   }
 
-  if (!has_raw_image_subscriber && !save_images_[stream_index] && !service_capture_started_) {
+  if (!has_raw_image_subscriber && !save_images_[stream_index]) {
     CHECK(camera_info_publishers_.count(stream_index) > 0);
     camera_info_publishers_[stream_index]->publish(camera_info);
     publishMetadata(frame, stream_index, camera_info.header);
@@ -6873,7 +6921,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     image.create(height, width, image_format_[stream_index]);
   }
   if (isColorFrameDecodeRequired(frame) &&
-      (has_raw_image_subscriber || save_images_[stream_index] || service_capture_started_)) {
+      (has_raw_image_subscriber || save_images_[stream_index])) {
     if (frame->getType() == OB_FRAME_COLOR && !is_color_frame_decoded_) {
       RCLCPP_ERROR(logger_, "color frame is not decoded");
       record_image_publish_skipped();
@@ -6902,7 +6950,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   camera_info_publishers_[stream_index]->publish(camera_info);
   publishMetadata(frame, stream_index, camera_info.header);
 
-  if (!has_raw_image_subscriber && !save_images_[stream_index] && !service_capture_started_) {
+  if (!has_raw_image_subscriber && !save_images_[stream_index]) {
     return;
   }
   if (stream_index == DEPTH) {
@@ -6911,7 +6959,7 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
   }
   CHECK(image_publishers_.count(stream_index) > 0);
   sensor_msgs::msg::Image::UniquePtr image_msg;
-  if (has_raw_image_subscriber || save_images_[stream_index] || service_capture_started_) {
+  if (has_raw_image_subscriber || save_images_[stream_index]) {
     image_msg = std::make_unique<sensor_msgs::msg::Image>();
     cv_bridge::CvImage(std_msgs::msg::Header(), encoding_[stream_index], image)
         .toImageMsg(*image_msg);
@@ -6936,24 +6984,6 @@ void OBCameraNode::onNewFrameCallback(const std::shared_ptr<ob::Frame> &frame,
     image_publishers_[stream_index]->publish(std::move(image_msg));
   } else {
     record_image_publish_skipped();
-  }
-  if (service_trigger_enabled_ and service_capture_started_) {
-    std::unique_lock<std::mutex> lock(service_capture_lock_);
-    if (stream_index == COLOR) {
-      if (image_msg) {
-        number_of_rgb_frames_captured_++;
-        color_image_ = std::move(image_msg);
-        color_image_camera_info_ = camera_info;
-      }
-    }
-    else if (stream_index == DEPTH) {
-      if (image_msg) {
-        number_of_depth_frames_captured_++;
-        depth_image_ = std::move(image_msg);
-        depth_image_camera_info_ = camera_info;
-      }
-    }
-    service_capture_cv_.notify_all();
   }
 }
 

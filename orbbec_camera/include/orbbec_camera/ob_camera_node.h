@@ -512,9 +512,24 @@ class OBCameraNode {
                                      std::shared_ptr<SetInt32::Response>& response);
   void setSYNCHostimeCallback(const std::shared_ptr<std_srvs::srv::SetBool::Request>& request,
                               std::shared_ptr<std_srvs::srv::SetBool::Response>& response);
-  void resetCaptureServiceVariables();
+  void resetTriggerCaptureState();
   void sendSoftwareTriggerCallback(const std::shared_ptr<CameraTrigger::Request>& request,
                                    std::shared_ptr<CameraTrigger::Response>& response);
+  void sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response, bool require_both,
+                        bool enforce_max_age, int64_t capture_start_steady_us = 0);
+  bool makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
+                         const stream_index_pair& stream_index,
+                         sensor_msgs::msg::Image& image_msg,
+                         sensor_msgs::msg::CameraInfo& camera_info, std::string& error);
+  // Shared response assembly for both trigger and snapshot paths; null pointers
+  // mark a stream as unavailable
+  void fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Response>& response,
+                                 const sensor_msgs::msg::Image* color_image,
+                                 const sensor_msgs::msg::CameraInfo* color_camera_info,
+                                 const sensor_msgs::msg::Image* depth_image,
+                                 const sensor_msgs::msg::CameraInfo* depth_camera_info,
+                                 bool require_both, const std::string& color_status,
+                                 const std::string& depth_status);
 
   bool toggleSensor(const stream_index_pair& stream_index, bool enabled, std::string& msg);
 
@@ -594,7 +609,16 @@ class OBCameraNode {
   void onNewFrameSetCallback(std::shared_ptr<ob::FrameSet> frame_set);
 
   std::shared_ptr<ob::Frame> softwareDecodeColorFrame(const std::shared_ptr<ob::Frame>& frame,
-                                                      const stream_index_pair& stream_index);
+                                                      ob::FormatConvertFilter& filter);
+
+  // Decode policy shared by the streaming and snapshot paths: hardware decode when a
+  // decoder is supplied and dimensions match, software conversion otherwise. All
+  // mutable state (decoder, filter, output buffer) is owned by the caller.
+  bool decodeColorFrameToRGB(const std::shared_ptr<ob::Frame>& frame, uint8_t*& buffer,
+                             size_t& buffer_size, std::vector<uint8_t>* snapshot_buffer,
+                             const std::shared_ptr<JPEGDecoder>& hw_decoder,
+                             ob::FormatConvertFilter& sw_filter, int expected_width,
+                             int expected_height);
 
   bool isColorFrameDecodeRequired(const std::shared_ptr<ob::Frame>& frame) const;
 
@@ -803,15 +827,12 @@ class OBCameraNode {
   rclcpp::Service<SetString>::SharedPtr set_ae_strategy_srv_;
 
 
-  std::atomic_bool service_capture_started_{false};
-  std::atomic_int number_of_rgb_frames_captured_{0};
-  std::atomic_int number_of_depth_frames_captured_{0};
   std::mutex service_capture_lock_;
   std::condition_variable service_capture_cv_;
-  sensor_msgs::msg::CameraInfo color_image_camera_info_;
-  sensor_msgs::msg::CameraInfo depth_image_camera_info_;
-  sensor_msgs::msg::Image::UniquePtr color_image_;
-  sensor_msgs::msg::Image::UniquePtr depth_image_;
+  bool trigger_capture_active_{false};
+  int number_of_rgb_frames_captured_{0};
+  int number_of_depth_frames_captured_{0};
+  int64_t service_capture_start_steady_us_{0};
   sensor_msgs::msg::Image::UniquePtr undistorted_color_images_;
 
   // timeout in ms
@@ -924,6 +945,18 @@ class OBCameraNode {
   int warmup_trigger_frame_threshold_ = 10;
   bool software_trigger_enabled_ = false;
   int frames_per_trigger_ = 1;
+  // Latest per-stream frames for the snapshot service in streaming mode.
+  std::mutex latest_frames_lock_;
+  std::shared_ptr<ob::Frame> latest_color_frame_;
+  std::shared_ptr<ob::Frame> latest_depth_frame_;
+  int64_t latest_color_frame_arrival_steady_us_ = 0;
+  int64_t latest_depth_frame_arrival_steady_us_ = 0;
+  int frame_max_age_ms_ = 1000;
+  bool trigger_require_both_images_ = true;
+  // Decode state owned by the snapshot service path; shares code with the
+  // streaming path but no mutable objects
+  ob::FormatConvertFilter snapshot_format_convert_filter_;
+  std::vector<uint8_t> snapshot_rgb_buffer_;
   bool enable_ptp_config_ = false;
   std::string depth_precision_str_;
   OB_DEPTH_PRECISION_LEVEL depth_precision_ = OB_PRECISION_0MM8;

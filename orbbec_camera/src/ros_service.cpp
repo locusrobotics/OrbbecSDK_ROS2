@@ -2093,10 +2093,12 @@ void OBCameraNode::setSYNCHostimeCallback(
   }
 }
 
-void OBCameraNode::resetCaptureServiceVariables() {
-  service_capture_started_ = false;
+void OBCameraNode::resetTriggerCaptureState() {
+  std::lock_guard<std::mutex> lock(service_capture_lock_);
+  trigger_capture_active_ = false;
   number_of_rgb_frames_captured_ = 0;
   number_of_depth_frames_captured_ = 0;
+  service_capture_start_steady_us_ = 0;
 }
 
 void OBCameraNode::handleGetStateRequest(
@@ -2151,43 +2153,252 @@ void OBCameraNode::handleChangeStateRequest(
   }
 }
 
+bool OBCameraNode::makeSnapshotImage(const std::shared_ptr<ob::Frame>& frame,
+                                     const stream_index_pair& stream_index,
+                                     sensor_msgs::msg::Image& image_msg,
+                                     sensor_msgs::msg::CameraInfo& camera_info,
+                                     std::string& error) {
+  auto video_frame = frame->as<ob::VideoFrame>();
+  if (!video_frame) {
+    error = "not a video frame";
+    return false;
+  }
+  int width = static_cast<int>(video_frame->getWidth());
+  int height = static_cast<int>(video_frame->getHeight());
+
+  // Convert pixel data; color is buffered compressed and decoded here on demand
+  cv::Mat image;
+  if (stream_index == DEPTH) {
+    if (frame->getFormat() != OB_FORMAT_Y16 && frame->getFormat() != OB_FORMAT_Z16) {
+      error = "unsupported depth format " + std::to_string(static_cast<int>(frame->getFormat()));
+      return false;
+    }
+    cv::Mat raw_depth(height, width, CV_16UC1, video_frame->getData());
+    raw_depth.convertTo(image, CV_16UC1,
+                        frame->as<ob::DepthFrame>()->getValueScale());
+  } else if (stream_index == COLOR) {
+    if (frame->getFormat() != OB_FORMAT_MJPG && frame->getFormat() != OB_FORMAT_RGB) {
+      error = "unsupported color format " + std::to_string(static_cast<int>(frame->getFormat()));
+      return false;
+    }
+    // Service-owned decode state; shares only code with the streaming path.
+    // Hardware decoder deliberately not used here (revisit later).
+    snapshot_rgb_buffer_.resize(static_cast<size_t>(width) * height * 4);
+    uint8_t* buffer = snapshot_rgb_buffer_.data();
+    size_t buffer_size = snapshot_rgb_buffer_.size();
+    if (!decodeColorFrameToRGB(frame, buffer, buffer_size, &snapshot_rgb_buffer_, nullptr,
+                               snapshot_format_convert_filter_, width, height)) {
+      error = "color decode failed";
+      return false;
+    }
+    image = cv::Mat(height, width, CV_8UC3, snapshot_rgb_buffer_.data());
+  } else {
+    error = "unsupported stream";
+    return false;
+  }
+
+  auto timestamp = fromUsToROSTime(getFrameTimestampUs(frame));
+  std::string frame_id = (stream_index == DEPTH && depth_registration_)
+                             ? depth_aligned_frame_id_[DEPTH]
+                             : optical_frame_id_[stream_index];
+
+  cv_bridge::CvImage(std_msgs::msg::Header(), encoding_[stream_index], image)
+      .toImageMsg(image_msg);
+  image_msg.header.stamp = timestamp;
+  image_msg.header.frame_id = frame_id;
+  image_msg.is_bigendian = false;
+  image_msg.step = width * unit_step_size_[stream_index];
+
+  // Camera info follows the same conventions as the streaming publish path
+  if (color_info_manager_ && color_info_manager_->isCalibrated() && stream_index == COLOR) {
+    camera_info = color_info_manager_->getCameraInfo();
+  } else if (ir_info_manager_ && ir_info_manager_->isCalibrated() && stream_index == DEPTH) {
+    camera_info = ir_info_manager_->getCameraInfo();
+  } else {
+    auto stream_profile = frame->getStreamProfile();
+    if (!stream_profile) {
+      error = "no stream profile";
+      return false;
+    }
+    auto video_stream_profile = stream_profile->as<ob::VideoStreamProfile>();
+    if (!video_stream_profile) {
+      error = "no video stream profile";
+      return false;
+    }
+    auto intrinsic = video_stream_profile->getIntrinsic();
+    auto distortion = video_stream_profile->getDistortion();
+    if (pid_ == DABAI_MAX_PID && pipeline_) {
+      auto camera_params = pipeline_->getCameraParam();
+      intrinsic = camera_params.rgbIntrinsic;
+      distortion = camera_params.rgbDistortion;
+    }
+    camera_info = convertToCameraInfo(intrinsic, distortion, width);
+  }
+  camera_info.header.stamp = timestamp;
+  camera_info.header.frame_id = frame_id;
+  camera_info.width = width;
+  camera_info.height = height;
+  return true;
+}
+
+void OBCameraNode::fillCameraTriggerResponse(std::shared_ptr<CameraTrigger::Response>& response,
+                                             const sensor_msgs::msg::Image* color_image,
+                                             const sensor_msgs::msg::CameraInfo* color_camera_info,
+                                             const sensor_msgs::msg::Image* depth_image,
+                                             const sensor_msgs::msg::CameraInfo* depth_camera_info,
+                                             bool require_both, const std::string& color_status,
+                                             const std::string& depth_status) {
+  const bool has_color = color_image != nullptr && color_camera_info != nullptr;
+  const bool has_depth = depth_image != nullptr && depth_camera_info != nullptr;
+  if (has_color) {
+    response->rgb_image = *color_image;
+    response->rgb_camera_info = *color_camera_info;
+  }
+  if (has_depth) {
+    response->depth_image = *depth_image;
+    response->depth_camera_info = *depth_camera_info;
+  }
+  response->success = require_both ? (has_color && has_depth) : (has_color || has_depth);
+  response->message = "color: " + color_status + ", depth: " + depth_status;
+}
+
+void OBCameraNode::sendLatestFrames(std::shared_ptr<CameraTrigger::Response>& response,
+                                    bool require_both, bool enforce_max_age,
+                                    int64_t capture_start_steady_us) {
+  std::shared_ptr<ob::Frame> color_frame;
+  std::shared_ptr<ob::Frame> depth_frame;
+  int64_t color_frame_arrival_steady_us = 0;
+  int64_t depth_frame_arrival_steady_us = 0;
+  {
+    std::lock_guard<std::mutex> lock(latest_frames_lock_);
+    color_frame = latest_color_frame_;
+    depth_frame = latest_depth_frame_;
+    color_frame_arrival_steady_us = latest_color_frame_arrival_steady_us_;
+    depth_frame_arrival_steady_us = latest_depth_frame_arrival_steady_us_;
+  }
+  std::string color_status = color_frame ? "ok" : "not received";
+  std::string depth_status = depth_frame ? "ok" : "not received";
+  if (color_frame_arrival_steady_us <= capture_start_steady_us) {
+    if (color_frame) {
+      color_status = "not captured";
+    }
+    color_frame.reset();
+  }
+  if (depth_frame_arrival_steady_us <= capture_start_steady_us) {
+    if (depth_frame) {
+      depth_status = "not captured";
+    }
+    depth_frame.reset();
+  }
+  if (!color_frame && !depth_frame) {
+    response->success = false;
+    response->message = "no frames received yet";
+    return;
+  }
+  if (enforce_max_age && (color_frame || depth_frame)) {
+    const auto now_steady_us =
+        std::chrono::duration_cast<std::chrono::microseconds>(
+            std::chrono::steady_clock::now().time_since_epoch())
+            .count();
+    const auto max_age_us = static_cast<int64_t>(frame_max_age_ms_) * 1000;
+    auto discard_stale_frame = [&](std::shared_ptr<ob::Frame>& frame,
+                                   int64_t arrival_steady_us, std::string& status,
+                                   const char* stream_name) {
+      if (!frame) {
+        return;
+      }
+      const auto age_us = now_steady_us - arrival_steady_us;
+      if (age_us > max_age_us) {
+        status = std::string("stale ") + stream_name + " frame (age " +
+                 std::to_string(age_us) + " us exceeds maximum " +
+                 std::to_string(frame_max_age_ms_) + " ms)";
+        frame.reset();
+      }
+    };
+    discard_stale_frame(color_frame, color_frame_arrival_steady_us, color_status, "color");
+    discard_stale_frame(depth_frame, depth_frame_arrival_steady_us, depth_status, "depth");
+  }
+  sensor_msgs::msg::Image color_image;
+  sensor_msgs::msg::Image depth_image;
+  sensor_msgs::msg::CameraInfo color_camera_info;
+  sensor_msgs::msg::CameraInfo depth_camera_info;
+  bool has_color = false;
+  bool has_depth = false;
+  try {
+    if (color_frame) {
+      has_color =
+          makeSnapshotImage(color_frame, COLOR, color_image, color_camera_info, color_status);
+    }
+    if (depth_frame) {
+      has_depth =
+          makeSnapshotImage(depth_frame, DEPTH, depth_image, depth_camera_info, depth_status);
+    }
+  } catch (const ob::Error& e) {
+    response->success = false;
+    response->message = e.getMessage();
+    return;
+  } catch (const std::exception& e) {
+    response->success = false;
+    response->message = e.what();
+    return;
+  }
+  fillCameraTriggerResponse(response, has_color ? &color_image : nullptr,
+                            has_color ? &color_camera_info : nullptr,
+                            has_depth ? &depth_image : nullptr,
+                            has_depth ? &depth_camera_info : nullptr, require_both, color_status,
+                            depth_status);
+}
+
 void OBCameraNode::sendSoftwareTriggerCallback(
     const std::shared_ptr<CameraTrigger::Request>& request,
     std::shared_ptr<CameraTrigger::Response>& response) {
   (void)request;
+  if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
+    // Streaming mode: serve the latest buffered frames instead of triggering
+    sendLatestFrames(response, trigger_require_both_images_, frame_max_age_ms_ > 0);
+    return;
+  }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {
-    service_capture_started_ = true;
+    int64_t capture_start_steady_us = 0;
+    {
+      std::lock_guard<std::mutex> lock(service_capture_lock_);
+      number_of_rgb_frames_captured_ = 0;
+      number_of_depth_frames_captured_ = 0;
+      capture_start_steady_us =
+          std::chrono::duration_cast<std::chrono::microseconds>(
+              std::chrono::steady_clock::now().time_since_epoch())
+              .count();
+      service_capture_start_steady_us_ = capture_start_steady_us;
+      trigger_capture_active_ = true;
+    }
     try {
       RCLCPP_DEBUG_STREAM(logger_, "Triggering");
       device_->triggerCapture();
 
       RCLCPP_DEBUG_STREAM(logger_, "Capturing images");
       std::unique_lock<std::mutex> lock(service_capture_lock_);
-      service_capture_cv_.wait_until(
-          lock, std::chrono::system_clock::now() + std::chrono::seconds(1), [this]() {
-            return (number_of_rgb_frames_captured_ >= frames_per_trigger_ &&
-                    number_of_depth_frames_captured_ >= frames_per_trigger_);
+      const bool frames_captured = service_capture_cv_.wait_for(
+          lock, std::chrono::seconds(1), [this]() {
+            const bool color_ready = number_of_rgb_frames_captured_ >= frames_per_trigger_;
+            const bool depth_ready = number_of_depth_frames_captured_ >= frames_per_trigger_;
+            return trigger_require_both_images_ ? (color_ready && depth_ready)
+                                                : (color_ready || depth_ready);
           });
       RCLCPP_DEBUG_STREAM(logger_, "Captured " << number_of_rgb_frames_captured_ << " "
-                                               << number_of_depth_frames_captured_ << " "
-                                               << (color_image_ == nullptr) << " "
-                                               << (depth_image_ == nullptr));
+                                               << number_of_depth_frames_captured_);
+      lock.unlock();
 
-      if (number_of_rgb_frames_captured_ >= frames_per_trigger_ &&
-          number_of_depth_frames_captured_ >= frames_per_trigger_ && color_image_ && depth_image_) {
-        response->success = true;
-        response->rgb_image = *(color_image_);
-        response->depth_image = *(depth_image_);
-        response->rgb_camera_info = color_image_camera_info_;
-        response->depth_camera_info = depth_image_camera_info_;
-        // reset failure count on success
-        if (trigger_failure_monitor_) {
-          trigger_failure_monitor_->recordSuccess();
-        }
+      if (frames_captured) {
+        sendLatestFrames(response, trigger_require_both_images_, false,
+                         capture_start_steady_us);
       } else {
         response->success = false;
-        response->message = "Failed to capture images";
-        if (trigger_failure_monitor_) {
+        response->message = "Timed out waiting for triggered frames";
+      }
+      if (trigger_failure_monitor_) {
+        if (response->success) {
+          trigger_failure_monitor_->recordSuccess();
+        } else {
           trigger_failure_monitor_->recordFailure();
         }
       }
@@ -2210,9 +2421,11 @@ void OBCameraNode::sendSoftwareTriggerCallback(
         trigger_failure_monitor_->recordFailure();
       }
     }
-    resetCaptureServiceVariables();
+    resetTriggerCaptureState();
   } else {
     RCLCPP_INFO_STREAM(logger_, "Service not enabled");
+    response->success = false;
+    response->message = "Service not enabled";
   }
 }
 

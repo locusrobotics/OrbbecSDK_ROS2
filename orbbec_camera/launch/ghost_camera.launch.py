@@ -224,6 +224,11 @@ def generate_launch_description():
         default_value="1.0",
         description="Decimated stream frame rate in Hz",
     )
+    resize_scale = DeclareLaunchArgument(
+        "resize_scale",
+        default_value="0.5",
+        description="Scale factor for decimated images",
+    )
     decimator = IncludeLaunchDescription(
         AnyLaunchDescriptionSource(
             os.path.join(
@@ -239,6 +244,7 @@ def generate_launch_description():
             "arm_cam": "true",
             "all_cams": "true",
             "framerate_hz": LaunchConfiguration("frame_rate"),
+            "resize_scale": LaunchConfiguration("resize_scale"),
         }.items(),
     )
 
@@ -248,6 +254,7 @@ def generate_launch_description():
         frame_max_age_ms,
         trigger_require_both_images,
         frame_rate,
+        resize_scale,
         decimator,
         OpaqueFunction(function=launch_side_cameras)
     ])

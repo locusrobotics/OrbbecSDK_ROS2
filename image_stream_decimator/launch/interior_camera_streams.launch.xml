@@ -1,5 +1,6 @@
 <launch>
     <arg name="framerate_hz" default="5.0"/>
+    <arg name="resize_scale" default="0.5"/>
     <arg name="namespace" description="namespace to be applied to nodes"/>
     <arg name="robot_name" description="name of robot"/>
     <arg name="always_stream" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
@@ -11,6 +12,7 @@
             <arg name="camera_name" value="inward_a_left_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
             <arg name="always_stream" value="$(var always_stream)"/>
         </include>
 
@@ -18,6 +20,7 @@
             <arg name="camera_name" value="inward_a_right_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
             <arg name="always_stream" value="$(var always_stream)"/>
         </include>
 
@@ -25,6 +28,7 @@
             <arg name="camera_name" value="inward_b_left_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
             <arg name="always_stream" value="$(var always_stream)"/>
         </include>
 
@@ -32,6 +36,7 @@
             <arg name="camera_name" value="inward_b_right_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
             <arg name="always_stream" value="$(var always_stream)"/>
         </include>
     </group>
@@ -41,6 +46,7 @@
             <arg name="camera_name" value="aspen_arm_wrist_camera"/>
             <arg name="robot_name" value="$(var robot_name)"/>
             <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
             <arg name="always_stream" value="$(var always_stream)"/>
         </include>
     </group>

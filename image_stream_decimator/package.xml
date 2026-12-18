@@ -1,0 +1,23 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>image_stream_decimator</name>
+  <version>0.0.1</version>
+  <description>Publishes rate-limited, resized camera image streams</description>
+
+  <maintainer email="osullivan@locusrobotics.com">Owen Sullivan</maintainer>
+
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>cv_bridge</depend>
+  <depend>image_transport</depend>
+  <exec_depend>compressed_image_transport</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

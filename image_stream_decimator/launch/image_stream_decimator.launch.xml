@@ -2,15 +2,15 @@
     <arg name="robot_name" description="name of robot"/>
     <arg name="camera_name" default="" description="namespace to be applied to camera topics"/>
     <arg name="output" default="both" description="pipe node output [screen|log|both]"/>
-    <arg name="framerate_hz" default="5.0"/>
-    <arg name="resize_scale" default="0.5"/>
-    <arg name="always_stream" default="false" description="Allows for always active image streaming, instead of just when requested by FA"/>
+    <arg name="framerate_hz" default="5.0" description="output frame rate in Hz"/>
+    <arg name="resize_scale" default="0.5" description="image scale factor"/>
+    <arg name="always_stream" default="false" description="always active image streaming regardless of request topic"/>
 
     <group>
         <push_ros_namespace namespace="$(var camera_name)" />
         <node pkg="image_stream_decimator" exec="image_stream_decimator_node" output="$(var output)" respawn="True" respawn_delay="1.0">
-            <param name="framerate_hz" value="$(var framerate_hz)"/>
-            <param name="resize_scale" value="$(var resize_scale)"/>
+            <param name="framerate_hz" value="$(var framerate_hz)" type="float"/>
+            <param name="resize_scale" value="$(var resize_scale)" type="float"/>
             <param name="always_stream" value="$(var always_stream)"/>
             <remap from="output_topic" to="decimated_stream"/>
             <remap from="fa_active_streams" to="/$(var robot_name)/fa_active_streams"/>

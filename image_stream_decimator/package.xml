@@ -5,6 +5,7 @@
   <description>Publishes rate-limited, resized camera image streams</description>
 
   <maintainer email="osullivan@locusrobotics.com">Owen Sullivan</maintainer>
+  <maintainer email="ihadzic@locusrobotics.com">Ilija Hadzic</maintainer>
 
   <license>Proprietary</license>
 

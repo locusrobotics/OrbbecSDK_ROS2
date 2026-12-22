@@ -1,6 +1,5 @@
 #include "image_stream_decimator/image_stream_decimator_node.hpp"
 
-#include <algorithm>
 #include <cv_bridge/cv_bridge.hpp>
 #include <image_transport/image_transport.hpp>
 #include <opencv2/imgproc.hpp>
@@ -36,28 +35,6 @@ namespace image_stream_decimator
             resize_scale_ = 0.5;
         }
 
-        auto jpeg_quality_desc = rcl_interfaces::msg::ParameterDescriptor();
-        jpeg_quality_desc.description = "JPEG quality in range [1, 100] used for compressed output";
-        int jpeg_quality = declare_parameter<int>("jpeg_quality", 75, jpeg_quality_desc);
-        if(jpeg_quality < 1 || jpeg_quality > 100) {
-            RCLCPP_WARN(get_logger(), "jpeg_quality must be in [1, 100], clamping to 75");
-            jpeg_quality = 75;
-        }
-
-        const auto base_topic = get_node_topics_interface()->resolve_topic_name("output_topic");
-        auto parameter_base = base_topic.substr(std::string(get_namespace()).size());
-        if(!parameter_base.empty() && parameter_base.front() == '/') {
-            parameter_base.erase(0, 1);
-        }
-        std::replace(parameter_base.begin(), parameter_base.end(), '/', '.');
-
-        rcl_interfaces::msg::ParameterDescriptor transport_quality_desc;
-        rcl_interfaces::msg::IntegerRange quality_range;
-        quality_range.from_value = 1;
-        quality_range.to_value = 100;
-        quality_range.step = 1;
-        transport_quality_desc.integer_range.push_back(quality_range);
-        declare_parameter<int>(parameter_base + ".compressed.jpeg_quality", jpeg_quality, transport_quality_desc);
         frame_stream_pub_ = image_transport::create_publisher(
 #ifdef IMAGE_STREAM_DECIMATOR_USES_REQUIRED_INTERFACES
             image_transport::RequiredInterfaces(*this),

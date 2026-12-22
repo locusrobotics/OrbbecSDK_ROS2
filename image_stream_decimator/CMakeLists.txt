@@ -30,10 +30,16 @@ target_link_libraries(image_stream_decimator_node
     rclcpp::rclcpp
     ${sensor_msgs_TARGETS}
     ${std_msgs_TARGETS}
-    cv_bridge::cv_bridge
-    image_transport::image_transport
     ${OpenCV_LIBRARIES}
 )
+if(TARGET cv_bridge::cv_bridge AND TARGET image_transport::image_transport)
+    target_link_libraries(image_stream_decimator_node
+        cv_bridge::cv_bridge
+        image_transport::image_transport
+    )
+else()
+    ament_target_dependencies(image_stream_decimator_node cv_bridge image_transport)
+endif()
 
 install(TARGETS image_stream_decimator_node
     DESTINATION lib/${PROJECT_NAME}

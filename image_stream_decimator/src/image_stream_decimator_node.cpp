@@ -1,6 +1,10 @@
 #include "image_stream_decimator/image_stream_decimator_node.hpp"
 
+#if __has_include(<cv_bridge/cv_bridge.hpp>)
 #include <cv_bridge/cv_bridge.hpp>
+#elif __has_include(<cv_bridge/cv_bridge.h>)
+#include <cv_bridge/cv_bridge.h>
+#endif
 #include <image_transport/image_transport.hpp>
 #include <opencv2/imgproc.hpp>
 #include <sstream>

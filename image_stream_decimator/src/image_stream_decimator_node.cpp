@@ -59,7 +59,18 @@ namespace image_stream_decimator
         transport_quality_desc.integer_range.push_back(quality_range);
         declare_parameter<int>(parameter_base + ".compressed.jpeg_quality", jpeg_quality, transport_quality_desc);
         frame_stream_pub_ = image_transport::create_publisher(
-            image_transport::RequiredInterfaces(*this), "output_topic", rclcpp::QoS(1));
+#ifdef IMAGE_STREAM_DECIMATOR_USES_REQUIRED_INTERFACES
+            image_transport::RequiredInterfaces(*this),
+#else
+            this,
+#endif
+            "output_topic",
+#ifdef IMAGE_STREAM_DECIMATOR_USES_REQUIRED_INTERFACES
+            rclcpp::QoS(1)
+#else
+            rclcpp::QoS(1).get_rmw_qos_profile()
+#endif
+            );
 
         fa_active_streams_sub_ = create_subscription<std_msgs::msg::String>(
             "fa_active_streams", rclcpp::QoS(1), [this](const std_msgs::msg::String::ConstSharedPtr& active_streams) {

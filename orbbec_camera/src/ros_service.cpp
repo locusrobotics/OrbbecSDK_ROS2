@@ -2356,6 +2356,13 @@ void OBCameraNode::sendSoftwareTriggerCallback(
   if (sync_mode_ != OB_MULTI_DEVICE_SYNC_MODE_SOFTWARE_TRIGGERING) {
     // Streaming mode: serve the latest buffered frames instead of triggering
     sendLatestFrames(response, trigger_require_both_images_, frame_max_age_ms_ > 0);
+    if (trigger_failure_monitor_) {
+      if (response->success) {
+        trigger_failure_monitor_->recordSuccess();
+      } else {
+        trigger_failure_monitor_->recordFailure();
+      }
+    }
     return;
   }
   if (service_trigger_enabled_ and !software_trigger_enabled_) {

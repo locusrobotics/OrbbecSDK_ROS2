@@ -1,0 +1,30 @@
+<?xml version="1.0"?>
+<package format="3">
+  <name>image_stream_decimator</name>
+  <version>999.10.0</version>
+  <description>Publishes rate-limited, resized camera image streams</description>
+
+  <maintainer email="osullivan@locusrobotics.com">Owen Sullivan</maintainer>
+  <maintainer email="ihadzic@locusrobotics.com">Ilija Hadzic</maintainer>
+
+  <license>Proprietary</license>
+
+  <buildtool_depend>ament_cmake</buildtool_depend>
+
+  <depend>rclcpp</depend>
+  <depend>rcl_interfaces</depend>
+  <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>cv_bridge</depend>
+  <depend>image_transport</depend>
+  <depend>libopencv-dev</depend>
+
+  <exec_depend>compressed_image_transport</exec_depend>
+  <exec_depend>launch</exec_depend>
+  <exec_depend>launch_ros</exec_depend>
+  <exec_depend>launch_xml</exec_depend>
+
+  <export>
+    <build_type>ament_cmake</build_type>
+  </export>
+</package>

@@ -1,0 +1,59 @@
+<launch>
+    <arg name="framerate_hz" default="5.0"/>
+    <arg name="resize_scale" default="0.5"/>
+    <arg name="jpeg_quality" default="75" description="JPEG quality in range [1, 100]"/>
+    <arg name="namespace" description="namespace to be applied to nodes"/>
+    <arg name="robot_name" description="name of robot"/>
+    <arg name="always_stream" default="false" description="Allows for always active camera streaming, instead of just when requested by FA"/>
+    <arg name="all_cams" default="false" description="Enable streaming of all pick cameras"/>
+    <arg name="arm_cam" default="true" description="Enable streaming of arm pick cameras"/>
+    <group if="$(var all_cams)">
+        <push_ros_namespace namespace="$(var namespace)" />
+         <include file="$(find-pkg-share image_stream_decimator)/launch/image_stream_decimator.launch.xml">
+            <arg name="camera_name" value="inward_a_left_camera"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
+            <arg name="jpeg_quality" value="$(var jpeg_quality)"/>
+            <arg name="always_stream" value="$(var always_stream)"/>
+        </include>
+
+        <include file="$(find-pkg-share image_stream_decimator)/launch/image_stream_decimator.launch.xml">
+            <arg name="camera_name" value="inward_a_right_camera"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
+            <arg name="jpeg_quality" value="$(var jpeg_quality)"/>
+            <arg name="always_stream" value="$(var always_stream)"/>
+        </include>
+
+        <include file="$(find-pkg-share image_stream_decimator)/launch/image_stream_decimator.launch.xml">
+            <arg name="camera_name" value="inward_b_left_camera"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
+            <arg name="jpeg_quality" value="$(var jpeg_quality)"/>
+            <arg name="always_stream" value="$(var always_stream)"/>
+        </include>
+
+        <include file="$(find-pkg-share image_stream_decimator)/launch/image_stream_decimator.launch.xml">
+            <arg name="camera_name" value="inward_b_right_camera"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
+            <arg name="jpeg_quality" value="$(var jpeg_quality)"/>
+            <arg name="always_stream" value="$(var always_stream)"/>
+        </include>
+    </group>
+    <group if="$(var arm_cam)">
+        <push_ros_namespace namespace="$(var namespace)" />
+        <include file="$(find-pkg-share image_stream_decimator)/launch/image_stream_decimator.launch.xml">
+            <arg name="camera_name" value="aspen_arm_wrist_camera"/>
+            <arg name="robot_name" value="$(var robot_name)"/>
+            <arg name="framerate_hz" value="$(var framerate_hz)"/>
+            <arg name="resize_scale" value="$(var resize_scale)"/>
+            <arg name="jpeg_quality" value="$(var jpeg_quality)"/>
+            <arg name="always_stream" value="$(var always_stream)"/>
+        </include>
+    </group>
+</launch>
